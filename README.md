@@ -16,6 +16,8 @@
   <a href="https://discord.gg/5tCHHQEB2e">Discord</a>
 </p>
 
+> **This is a modified version of LearnHarness by Diego Aguilar, with some custom features of his own** (for example, [Oratio](https://oratio-xi.vercel.app) or a local whisper.cpp server as a dictation provider). It is a fork of the original project by [Amos Blomqvist](https://github.com/amosblomqvist/learnharness) and stays under the same [AGPL-3.0](LICENSE) license. Everything below describes the original project unless noted.
+
 LearnHarness uses AI agents to plan and teach lessons from your current understanding to your goal. It builds a detailed picture of what you understand and how you reason. That picture is updated as you learn.
 
 Instead of just giving you an explanation, it uses your answers and thinking to decide what you need next. Teaching builds understanding one reasoning step at a time. Practice makes it usable. A persistent knowledge graph carries it across sessions.
@@ -80,6 +82,35 @@ For trusted local plugins, start with the [authoring guide and capability map](d
 Questions, bug reports, and feature requests: [GitHub Issues](https://github.com/amosblomqvist/learnharness/issues).
 
 Security vulnerabilities: report privately as described in [SECURITY.md](SECURITY.md), not in public issues.
+
+## Launch with your own data
+
+`lanzar.sh` starts the web version in development mode against your own data and credentials, so you don't have to set environment variables by hand:
+
+```bash
+./lanzar.sh        # then open http://localhost:3000
+```
+
+It reads your sessions, settings and keys from `DATA_ROOT`, which must contain a `data/` folder and an `auth.json` file. The default is `~/pruebas/learnharness-datos-copia`, a copy kept outside the repository. The script holds only paths, never keys, and your data is never committed.
+
+| Option | Example |
+| --- | --- |
+| Use the data of the installed desktop app (quit the app first) | `DATA_ROOT="$HOME/Library/Application Support/LearnHarness" ./lanzar.sh` |
+| Use another port | `PORT=3001 ./lanzar.sh` |
+
+On a fresh checkout it installs the dependencies first. It refuses to start if the port is already in use. Stop it with `Ctrl+C`.
+
+Under the hood it sets `LH_DATA_DIR` and `LH_AUTH_FILE` and runs `npm run dev`; see [development](docs/development.md) for what those variables do. Prefer working on a **copy** of your data folder: a development build writes to it, and the installed app and the web version should not use the same folder at the same time.
+
+### Dictation with Oratio
+
+In **Settings → Providers → Dictation**, choose **Oratio** as the provider. In *Server* mode it uses your hosted Oratio (default `https://oratio-xi.vercel.app`) with an API token; in *Local* mode it uses a whisper.cpp server, for example:
+
+```bash
+whisper-server -m ggml-small-q5_1.bin --host 127.0.0.1 --port 2022 --convert --tmp-dir /tmp -l auto
+```
+
+See [getting started](docs/getting-started.md#dictation) for details.
 
 ## License
 
