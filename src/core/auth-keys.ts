@@ -37,6 +37,12 @@ export const AUTH_KEYS: readonly AuthKeyInfo[] = [
 		docsUrl: "https://console.deepgram.com/",
 	},
 	{
+		id: "ORATIO_API_TOKEN",
+		label: "Oratio",
+		description: "Bearer token for your Oratio server (speech-to-text via Vercel + Whisper). Only needed in server mode; local whisper.cpp takes no token.",
+		docsUrl: "https://vercel.com/docs",
+	},
+	{
 		id: "TAVILY_API_KEY",
 		label: "Tavily",
 		description: "Web-search engine for the researcher sub-agent (AI-native search API). Setting the key activates it — no engine toggle needed.",
@@ -200,6 +206,9 @@ export function validateKeyShape(id: string, rawValue: string): KeyShapeResult {
 			return value.startsWith("fc-")
 				? nonEmpty(20)
 				: { ok: false, error: `${id} must start with "fc-" (Firecrawl's key format)` };
+		case "ORATIO_API_TOKEN":
+			// Self-generated tokens (scripts/generate-tokens.js) — paste hygiene only.
+			return nonEmpty(12);
 		case "DEEPGRAM_API_KEY":
 			// No public format — the length floor only catches truncated pastes.
 			return nonEmpty(20);

@@ -35,7 +35,10 @@ import { CLAUDE_CODE_PROVIDER } from "./contracts/claude-code.ts";
 import type { ModelRole } from "../../config.ts";
 import type { ChatSettings } from "./contracts/chat.ts";
 import { isSearchEngineId, type SearchEngineId } from "./search.ts";
-import { isDictationLanguage, type DictationLanguage } from "./dictation.ts";
+import {
+	DEFAULT_ORATIO_LOCAL_URL, DEFAULT_ORATIO_SERVER_URL, isDictationLanguage, isDictationProvider, isOratioMode, normalizeOratioUrl,
+	type DictationLanguage, type DictationProvider, type OratioMode,
+} from "./dictation.ts";
 import { parseFileAccessSettings, type FileAccessSettings } from "./file-access.ts";
 import { COLOR_OVERRIDE_KEYS, isThemeId, type AppearanceColorOverrides } from "./themes.ts";
 
@@ -347,6 +350,21 @@ export interface DictationSettings {
 	language?: DictationLanguage;
 }
 
+/** Which speech-to-text engine dictation uses, and Oratio's connection. Its own
+ *  section (not part of `dictation`) because section PUTs replace-whole: the
+ *  language picker must never erase the provider, nor the reverse. The Oratio
+ *  token is a key (auth.json), never part of this record. */
+export interface DictationProviderSettings {
+	provider?: DictationProvider;
+	oratio?: {
+		mode?: OratioMode;
+		/** Hosted Oratio base URL (e.g. https://my-oratio.vercel.app). */
+		serverUrl?: string;
+		/** whisper.cpp server base URL. */
+		localUrl?: string;
+	};
+}
+
 /** Agent settings — everything about the non-conversation machinery. */
 export interface AgentSettings {
 	/** Maximum simultaneous background-worker model requests (default 8).
@@ -494,6 +512,7 @@ export interface UserSettings {
 	version: number;
 	general?: GeneralSettings;
 	dictation?: DictationSettings;
+	dictationProvider?: DictationProviderSettings;
 	/** Explicit app-wide opt-in; absent/invalid is off, including older records. */
 	claudeCode?: { enabled?: boolean };
 	agent?: AgentSettings;
@@ -517,6 +536,10 @@ export interface FactorySettings {
 	agent: Required<Pick<AgentSettings, "workerRequestConcurrency">>;
 	general: Required<GeneralSettings>;
 	dictation: Required<DictationSettings>;
+	dictationProvider: {
+		provider: DictationProvider;
+		oratio: { mode: OratioMode; serverUrl: string; localUrl: string };
+	};
 	appearance: {
 		theme: string;
 		background: string | null;
@@ -540,6 +563,10 @@ export const FACTORY_SETTINGS: FactorySettings = {
 	agent: { workerRequestConcurrency: 8 },
 	general: { autoUpdate: true },
 	dictation: { language: "en" },
+	dictationProvider: {
+		provider: "deepgram",
+		oratio: { mode: "server", serverUrl: DEFAULT_ORATIO_SERVER_URL, localUrl: DEFAULT_ORATIO_LOCAL_URL },
+	},
 	appearance: {
 		theme: "default",
 		background: null, // null = the active theme's background
@@ -850,6 +877,26 @@ function sanitizeCompaction(raw: Record<string, unknown>): CompactionSettings {
 	return out;
 }
 
+/** Invalid pieces drop (the stored-delta discipline); a bad URL never survives. */
+function sanitizeDictationProvider(raw: unknown): DictationProviderSettings {
+	if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+	const r = raw as Record<string, unknown>;
+	const out: DictationProviderSettings = {};
+	if (isDictationProvider(r.provider)) out.provider = r.provider;
+	const o = r.oratio;
+	if (o !== null && typeof o === "object" && !Array.isArray(o)) {
+		const fields = o as Record<string, unknown>;
+		const oratio: NonNullable<DictationProviderSettings["oratio"]> = {};
+		if (isOratioMode(fields.mode)) oratio.mode = fields.mode;
+		const serverUrl = normalizeOratioUrl(fields.serverUrl);
+		if (serverUrl) oratio.serverUrl = serverUrl;
+		const localUrl = normalizeOratioUrl(fields.localUrl);
+		if (localUrl) oratio.localUrl = localUrl;
+		if (Object.keys(oratio).length) out.oratio = oratio;
+	}
+	return out;
+}
+
 /**
  * Coerce arbitrary JSON (disk file, network body) into a valid delta record:
  * known fields validated strictly (invalid ones drop/clamp per module doc),
@@ -871,6 +918,9 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 			isDictationLanguage((raw as Record<string, unknown>).language)
 			? { language: (raw as DictationSettings).language }
 			: {};
+	}
+	if (r.dictationProvider !== undefined) {
+		out.dictationProvider = sanitizeDictationProvider(r.dictationProvider);
 	}
 	if (r.claudeCode !== undefined) {
 		const raw = r.claudeCode;

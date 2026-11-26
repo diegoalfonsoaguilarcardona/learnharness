@@ -302,6 +302,7 @@ describe("classifyKeys — the Keys section's two-group projection", () => {
 		const out = classifyKeys([synth("DEEPGRAM_API_KEY", true)], undefined);
 		assert.deepEqual(out.toolRows.map((r) => r.id), [
 			"DEEPGRAM_API_KEY",
+			"ORATIO_API_TOKEN",
 			"TAVILY_API_KEY",
 			"BRAVE_API_KEY",
 			"EXA_API_KEY",

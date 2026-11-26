@@ -6,6 +6,7 @@ import {
 	type DictationLanguage, type UserSettings,
 } from "@/src/core";
 import { notifySettingsSaved, onSettingsSaved } from "@/components/settings-signal";
+import { dictationProviderStore } from "@/components/dictation-provider-preference";
 
 const INITIAL = { language: undefined as DictationLanguage | undefined, saving: false, error: null as string | null };
 
@@ -41,6 +42,8 @@ export function createDictationLanguageStore(request: typeof fetch, saved: () =>
 				if (version !== revision) return getLanguage();
 				const language = record?.dictation?.language ?? FACTORY_SETTINGS.dictation.language;
 				needsRead = false;
+				// Same /api/settings record: the provider store reuses it (no second read).
+				dictationProviderStore.seed(record);
 				publish({ language, error: null });
 				return language;
 			} catch {

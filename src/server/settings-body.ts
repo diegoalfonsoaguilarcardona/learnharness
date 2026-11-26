@@ -22,6 +22,7 @@ import type {
 	CompactionSettings,
 	CustomModelOverride,
 	GeneralSettings,
+	DictationProviderSettings,
 	DictationSettings,
 	GraphSettings,
 	ModelsSettings,
@@ -31,7 +32,7 @@ import type {
 import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, EXTRACTION_CHUNK_TOKENS_FLOOR, MODEL_SLOTS } from "../core/settings.ts";
 import { WRITABLE_TOOL_KEYS } from "../core/pending.ts";
 import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
-import { isDictationLanguage } from "../core/dictation.ts";
+import { isDictationLanguage, isDictationProvider, isOratioMode, normalizeOratioUrl } from "../core/dictation.ts";
 import { parseFileAccessSettings } from "../core/file-access.ts";
 
 /** Parsed-or-rejected — `ok: false` carries the 400's error message. */
@@ -448,6 +449,38 @@ export function parseDictationSettingsBody(body: unknown): SettingsBodyResult<Di
 	return { ok: true, settings: { language: raw.language } };
 }
 
+/** dictationProvider: { provider?, oratio?: { mode?, serverUrl?, localUrl? } }.
+ *  Strict write side: an empty URL means "unset" (absent), a malformed one is a 400. */
+export function parseDictationProviderSettingsBody(body: unknown): SettingsBodyResult<DictationProviderSettings> {
+	const raw = asRecord(body);
+	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	const settings: DictationProviderSettings = {};
+	if (raw.provider !== undefined) {
+		if (!isDictationProvider(raw.provider)) return { ok: false, error: 'provider must be "deepgram" or "oratio"' };
+		settings.provider = raw.provider;
+	}
+	if (raw.oratio !== undefined) {
+		const o = asRecord(raw.oratio);
+		if (!o) return { ok: false, error: "oratio must be an object" };
+		const oratio: NonNullable<DictationProviderSettings["oratio"]> = {};
+		if (o.mode !== undefined) {
+			if (!isOratioMode(o.mode)) return { ok: false, error: 'oratio.mode must be "server" or "local"' };
+			oratio.mode = o.mode;
+		}
+		for (const field of ["serverUrl", "localUrl"] as const) {
+			const value = o[field];
+			if (value === undefined) continue;
+			if (typeof value !== "string") return { ok: false, error: `oratio.${field} must be a string` };
+			if (!value.trim()) continue; // cleared → falls back to the default
+			const url = normalizeOratioUrl(value);
+			if (!url) return { ok: false, error: `oratio.${field} must be an http(s) URL` };
+			oratio[field] = url;
+		}
+		if (Object.keys(oratio).length) settings.oratio = oratio;
+	}
+	return { ok: true, settings };
+}
+
 /** The custom endpoint's per-model pins (PATCH /api/custom-provider): the
  *  whole desired map, replace-whole like every section. Strict write side — a
  *  token count must be a whole number at or above the floor (the read side
@@ -498,6 +531,7 @@ export const SETTINGS_SECTIONS = {
 	compaction: parseCompactionSettingsBody,
 	models: parseModelsSettingsBody,
 	dictation: parseDictationSettingsBody,
+	dictationProvider: parseDictationProviderSettingsBody,
 	claudeCode: parseClaudeCodeSettingsBody,
 } as const;
 

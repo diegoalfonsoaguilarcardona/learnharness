@@ -27,11 +27,25 @@ Sessions are saved locally, including earlier messages when context is compacted
 
 ## Dictation
 
+Pick the speech-to-text engine under **Settings → Providers → Dictation → Provider**. The language row applies to both engines; **Multilingual** supports automatic recognition and mixed-language speech.
+
+**Deepgram** (default)
+
 1. Create a [Deepgram API key](https://console.deepgram.com/) with the **Member role or higher**, required for [short-lived token minting](https://developers.deepgram.com/reference/auth/tokens/grant).
-2. Add it under **Settings → Providers → Dictation** and choose the language below the key. **Multilingual** supports automatic recognition and mixed-language speech.
-3. Use the microphone or **Mod+D** to start and stop. Review the text before sending. **Esc cancellation discards the pending transcript**; stop normally to keep it.
+2. Add it under **Settings → Providers → Dictation**.
 
 Audio streams from your browser directly to Deepgram using a short-lived token. A `403 Insufficient permissions` error while obtaining that token can mean the key's role is insufficient.
+
+**Oratio** (your own Whisper service)
+
+Choose **Oratio**, then a mode:
+
+- **Server**: your hosted Oratio (`POST /api/whisper`), default `https://oratio-xi.vercel.app` (editable). Add one of its API tokens (the token row appears only in this mode).
+- **Local**: a whisper.cpp server, default `http://127.0.0.1:2022`. No token. Start it with `whisper-server -m ggml-small-q5_1.bin --host 127.0.0.1 --port 2022 --convert --tmp-dir /tmp -l auto`; `--convert` (needs ffmpeg) lets it read the recorded webm audio.
+
+Oratio records opus/webm, cuts it into chunks of about 8 minutes (Vercel caps request bodies at 4.5 MB) and transcribes them in order, so a dictation can be as long as you like. Unlike Deepgram, text appears when you stop rather than while you speak. Audio goes through the LearnHarness server, so the token never reaches the browser. A missing token or an unreachable local server is reported when you start dictating.
+
+Then, either way: use the microphone or **Mod+D** to start and stop. Review the text before sending. **Esc cancellation discards the pending transcript**; stop normally to keep it.
 
 ## Use local files in a session
 

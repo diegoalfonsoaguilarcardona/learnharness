@@ -88,3 +88,68 @@ export function deepgramListenUrl(language: DictationLanguage): string {
 		"&smart_format=true&punctuate=true&endpointing=300" +
 		`&language=${encodeURIComponent(language)}`;
 }
+
+/** Speech-to-text engines the dictation hook can drive. Deepgram streams over
+ * a WebSocket; Oratio records opus/webm and transcribes it in batch chunks. */
+export const DICTATION_PROVIDERS = ["deepgram", "oratio"] as const;
+export type DictationProvider = (typeof DICTATION_PROVIDERS)[number];
+
+export function isDictationProvider(value: unknown): value is DictationProvider {
+	return DICTATION_PROVIDERS.includes(value as DictationProvider);
+}
+
+/** Oratio runs either as the hosted server (Vercel + OpenAI, Bearer token) or
+ * as a local whisper.cpp server. */
+export const ORATIO_MODES = ["server", "local"] as const;
+export type OratioMode = (typeof ORATIO_MODES)[number];
+
+export function isOratioMode(value: unknown): value is OratioMode {
+	return ORATIO_MODES.includes(value as OratioMode);
+}
+
+/** The owner's hosted Oratio (Vercel): the default server URL. */
+export const DEFAULT_ORATIO_SERVER_URL = "https://oratio-xi.vercel.app";
+
+/** whisper.cpp's `whisper-server` default (the Oratio Mac app uses the same). */
+export const DEFAULT_ORATIO_LOCAL_URL = "http://127.0.0.1:2022";
+
+/** The env-var/auth.json id of the Oratio server token (the Keys section row). */
+export const ORATIO_KEY_ID = "ORATIO_API_TOKEN";
+
+/** The short client-facing line when Oratio has no token / server URL yet. The
+ * errored Dictate button recognizes it and deep-links Settings → Keys. */
+export const ORATIO_KEYLESS = "Dictation needs an Oratio token or server URL";
+
+/** Recording is cut into chunks of this length so each upload stays far below
+ * Vercel's 4.5 MB request cap (opus ≈ 32 kbps → ≈ 2 MB per 8 minutes). */
+export const ORATIO_CHUNK_MS = 8 * 60_000;
+
+/**
+ * Normalize a user-typed Oratio base URL: trim, add `https://` when no scheme
+ * (the Mac app does the same), accept only http(s), drop query/hash and any
+ * trailing slash. Returns null for anything unusable.
+ */
+export function normalizeOratioUrl(raw: unknown): string | null {
+	if (typeof raw !== "string") return null;
+	const trimmed = raw.trim();
+	if (!trimmed) return null;
+	const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+	let url: URL;
+	try {
+		url = new URL(withScheme);
+	} catch {
+		return null;
+	}
+	if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+	if (!url.hostname) return null;
+	url.search = "";
+	url.hash = "";
+	return url.toString().replace(/\/+$/, "");
+}
+
+/** Map the dictation language (Deepgram codes such as "es-419" or "multi") to
+ * whisper.cpp's `language` field: primary subtag, or "auto" for multilingual. */
+export function whisperLanguage(language: string): string {
+	if (language === "multi") return "auto";
+	return language.split("-")[0]!.toLowerCase();
+}

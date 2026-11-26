@@ -74,6 +74,7 @@ export type EffectiveAppearance = FactorySettings["appearance"];
 export interface EffectiveSettings {
 	general: Required<GeneralSettings>;
 	dictation: Required<DictationSettings>;
+	dictationProvider: (typeof FACTORY_SETTINGS)["dictationProvider"];
 	agent: {
 		workerRequestConcurrency: number;
 		models: Record<BackgroundModelRole, EffectiveModelSpec | undefined>;
@@ -200,6 +201,14 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 		},
 		dictation: {
 			language: record?.dictation?.language ?? FACTORY_SETTINGS.dictation.language,
+		},
+		dictationProvider: {
+			provider: record?.dictationProvider?.provider ?? FACTORY_SETTINGS.dictationProvider.provider,
+			oratio: {
+				mode: record?.dictationProvider?.oratio?.mode ?? FACTORY_SETTINGS.dictationProvider.oratio.mode,
+				serverUrl: record?.dictationProvider?.oratio?.serverUrl ?? FACTORY_SETTINGS.dictationProvider.oratio.serverUrl,
+				localUrl: record?.dictationProvider?.oratio?.localUrl ?? FACTORY_SETTINGS.dictationProvider.oratio.localUrl,
+			},
 		},
 		agent: {
 			workerRequestConcurrency: agent.workerRequestConcurrency ?? FACTORY_SETTINGS.agent.workerRequestConcurrency,
