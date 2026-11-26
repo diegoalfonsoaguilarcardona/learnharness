@@ -62,6 +62,8 @@ import { ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedCon
 import { COMPACTION_RESERVE_TOKENS } from "../core/compaction.ts";
 import { catalogContextLimits, refreshConnectionCatalog } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
+import { streamFriendlySummary } from "../agent/friendly-agent.ts";
+import { createTutorVoiceService } from "./tutor-voice.ts";
 import { settledTurnResponse } from "./turn-runs.ts";
 import { asAgentMessages, type LhMessage } from "../core/native-messages.ts";
 import { QUESTION_TOOLS } from "../core/pending.ts";
@@ -167,6 +169,22 @@ function resolveEngine(role: ModelRole): PiEngine | undefined {
 	const spec = resolveRoleSpec(role, stores.settingsStore.readSettings());
 	return spec ? piEngineForSpec(spec, true, undefined, retentionForSlot(ROLE_SLOT[role])) : undefined;
 }
+
+/** The tutor voice: after a settled turn, a short spoken summary of the round
+ *  (tutor mode only). Composed here because the engine resolution lives here. */
+const tutorVoice = createTutorVoiceService({
+	store: stores.tutorVoiceStore,
+	readMessages: (chatId) => stores.chatStore.getChat(chatId)?.messages ?? null,
+	tutorModeOn: () => effectiveSettings().voice.tutorMode,
+	resolveEngine: () => {
+		// Same consent gate as every other background call: a ChatGPT/Copilot/Grok
+		// subscription is only used behind the user's "allow background use" switch.
+		const spec = resolveRoleSpec("friendlyAgent", stores.settingsStore.readSettings());
+		return spec && connectionBackgroundAllowed(spec.provider) ? resolveEngine("friendlyAgent") : undefined;
+	},
+	summarize: streamFriendlySummary,
+	notify: (chatId) => emit("tutor-voice-changed", { chatId }),
+});
 
 /** Slot policy is independent of model overrides. Read fresh per operation,
  * including parked conversations, background loops and compaction. */
@@ -909,6 +927,8 @@ export async function handleChatInput(
 				// the pump take any stragglers down the idle wake.
 				unregisterLiveAgent(chatId);
 				settleSteers(chatId, stamped, false, constructed);
+				// Tutor voice: fire-and-forget — it never delays or fails the settle.
+				if (!isAborted) void tutorVoice.onTurnSettled(chatId);
 				// Composer steers (2026-10-03): delivered ids dropped, stranded
 				// ones stay parked for the chat's next run (the registry is the
 				// stranding safety net — the agent's undrained copy died above).

@@ -24,6 +24,7 @@ import type {
 	GeneralSettings,
 	DictationProviderSettings,
 	DictationSettings,
+	VoiceSettings,
 	GraphSettings,
 	ModelsSettings,
 	ModelSlot,
@@ -502,6 +503,15 @@ export function parseDictationProviderSettingsBody(body: unknown): SettingsBodyR
 	return { ok: true, settings };
 }
 
+/** voice: { tutorMode?: boolean } — strict on write. */
+export function parseVoiceSettingsBody(body: unknown): SettingsBodyResult<VoiceSettings> {
+	const raw = asRecord(body);
+	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	if (raw.tutorMode === undefined) return { ok: true, settings: {} };
+	if (typeof raw.tutorMode !== "boolean") return { ok: false, error: "tutorMode must be true or false" };
+	return { ok: true, settings: { tutorMode: raw.tutorMode } };
+}
+
 /** The custom endpoint's per-model pins (PATCH /api/custom-provider): the
  *  whole desired map, replace-whole like every section. Strict write side — a
  *  token count must be a whole number at or above the floor (the read side
@@ -553,6 +563,7 @@ export const SETTINGS_SECTIONS = {
 	models: parseModelsSettingsBody,
 	dictation: parseDictationSettingsBody,
 	dictationProvider: parseDictationProviderSettingsBody,
+	voice: parseVoiceSettingsBody,
 	claudeCode: parseClaudeCodeSettingsBody,
 } as const;
 

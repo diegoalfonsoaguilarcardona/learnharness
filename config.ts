@@ -29,6 +29,8 @@ export const PATHS = {
 	/** Chat sessions (AI SDK UIMessage transcripts, one JSON file per chat). */
 	chats: path.join(/* turbopackIgnore: true */ DATA_ROOT, "chats"),
 	graph: path.join(/* turbopackIgnore: true */ DATA_ROOT, "graph"),
+	/** Tutor-voice summaries: data/tutor-voice/<chatId>.json (src/store/tutor-voice.ts). */
+	tutorVoice: path.join(/* turbopackIgnore: true */ DATA_ROOT, "tutor-voice"),
 	/** Debug artifacts (env-gated): data/debug/provider-events/<chatId>.jsonl
 	 * raw provider stream recordings (src/agent/provider-events.ts). */
 	debug: path.join(/* turbopackIgnore: true */ DATA_ROOT, "debug"),
@@ -56,7 +58,8 @@ export type ModelRole =
 	| "pdfReader"
 	| "extractor"
 	| "auditor"
-	| "sideQuestion";
+	| "sideQuestion"
+	| "friendlyAgent";
 
 /**
  * The LIVE graph store (src/store/graph.ts) — owned by the app's extraction

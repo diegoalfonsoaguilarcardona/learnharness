@@ -62,6 +62,9 @@ export interface ServerEvents {
     "side-chats-changed": {
         chatId: string;
     };
+    "tutor-voice-changed": {
+        chatId: string;
+    };
     "plugins-changed": Record<string, never>;
     "plugin-message": {
         pluginId: string;
@@ -90,6 +93,8 @@ export interface ServerEvents {
 - ["compaction-changed".running](#serverevents-compaction-changedrunning)
 - ["side-chats-changed"](#serverevents-side-chats-changed)
 - ["side-chats-changed".chatId](#serverevents-side-chats-changedchatid)
+- ["tutor-voice-changed"](#serverevents-tutor-voice-changed)
+- ["tutor-voice-changed".chatId](#serverevents-tutor-voice-changedchatid)
 - ["plugins-changed"](#serverevents-plugins-changed)
 - ["plugin-message"](#serverevents-plugin-message)
 - ["plugin-message".pluginId](#serverevents-plugin-messagepluginid)
@@ -234,6 +239,23 @@ GET /api/chats/:id/side-chats. Closing never deletes it.
 ```
 
 ### ServerEvents "side-chats-changed".chatId
+
+```ts
+chatId: string;
+```
+
+### ServerEvents "tutor-voice-changed"
+
+A new tutor-voice summary was stored for this chat. Notify-then-fetch:
+GET /api/chats/:id/tutor-voice.
+
+```ts
+"tutor-voice-changed": {
+    chatId: string;
+};
+```
+
+### ServerEvents "tutor-voice-changed".chatId
 
 ```ts
 chatId: string;

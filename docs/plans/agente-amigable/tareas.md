@@ -27,19 +27,19 @@ Se marca cada tarea al terminarla. Detalle de cada hito en [plan.md](./plan.md).
 
 **Comprobación:** con "Modo tutor" activo, al terminar cada ronda aparece la tarjeta "Tutor", suena con una voz del sistema, se corta al dictar y no revela respuestas de los quiz.
 
-- [ ] `src/core/friendly-summary.ts`: entrada de la ronda sin `correctAnswer` ni `explanation`
-- [ ] Prompt `src/agent/prompts/friendly/01-*.md` (idioma de la lección, 40–80 palabras, sin markdown)
-- [ ] `src/agent/friendly-agent.ts` (una llamada sin herramientas, calcada de `streamSideAnswer`)
-- [ ] Rol `friendlyAgent` en `BACKGROUND_MODEL_ROLES` y resolución en `src/core/settings-resolution.ts`
-- [ ] Servicio `src/server/friendly-agent.ts` disparado en `src/server/chat-handler.ts` (no bloquea la ronda)
-- [ ] Marcador `friendly-summary` y evento al stream; confirmar que no entra al contexto del tutor
-- [ ] Sección de ajustes `voice` (modo tutor, proveedor TTS, velocidad)
-- [ ] Toggle "Modo tutor" en la barra de la sesión
-- [ ] `components/tts/`: `TtsPlayer { speak, stop }` con `speechSynthesis` y voces filtradas por idioma
-- [ ] `components/friendly-summary-card.tsx` con play, pausa y repetir; render desde `src/core/view.ts`
-- [ ] Autoplay del último resumen y corte al activarse el dictado
-- [ ] Tests: builder (sin fugas de respuestas), servicio con engine falso, tarjeta/autoplay/corte
-- [ ] `npm test`, `typecheck`, `lint` y `build` en verde
+- [x] `src/core/tutor-voice.ts` (antes `friendly-summary.ts`): entrada de la ronda sin `correctAnswer` ni `explanation`
+- [x] Prompt `src/agent/prompts/friendly/00-base.md` (idioma de la lección, 40–80 palabras, sin markdown)
+- [x] `src/agent/friendly-agent.ts` (una llamada sin herramientas, calcada de `streamSideAnswer`)
+- [x] Rol `friendlyAgent` en `BACKGROUND_MODEL_ROLES` y resolución en `src/core/settings-resolution.ts`
+- [x] Servicio `src/server/tutor-voice.ts` disparado en `src/server/chat-handler.ts` (no bloquea la ronda)
+- [x] Decisión: resúmenes en archivo aparte por chat (`data/tutor-voice/<chat>.json`), NO como marcador del chat; evento `tutor-voice-changed` y ruta GET `/api/chats/:id/tutor-voice`. Respeta el permiso de uso en segundo plano de las suscripciones
+- [x] Sección de ajustes `voice` con solo `tutorMode` (el proveedor TTS llega en el Hito 3; velocidad y selector de voz quedan fuera: sin UI, se elige la mejor voz instalada para el idioma)
+- [x] Toggle "Modo tutor" en la franja sobre el cuadro de texto (decisión: franja fija, no tarjeta en la conversación)
+- [x] `components/tts/`: `TtsPlayer { speak, stop }` con `speechSynthesis` y voces filtradas por idioma
+- [x] `components/tutor-voice.tsx` (franja `TutorStrip`) con play, pausa, repetir y stop; montada en el dock de `components/chat.tsx`
+- [x] Autoplay del último resumen y corte al activarse el dictado
+- [x] Tests: builder (sin fugas de respuestas), servicio con engine falso, tarjeta/autoplay/corte
+- [x] `npm test`, `typecheck`, `lint` y `build` en verde (suite: 5613/5620; los 3 fallos —`passive-tooltip`, forced-clone y main loader— son preexistentes; la referencia de la API de plugins se regeneró por el evento nuevo)
 - [ ] Comprobación manual del hito
 
 ## Hito 3 — Voces mejores: Kokoro local y Gemini

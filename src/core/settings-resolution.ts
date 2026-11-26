@@ -36,6 +36,7 @@ import {
 	type FactorySettings,
 	type GeneralSettings,
 	type DictationSettings,
+	type VoiceSettings,
 	type CompactionSettings,
 	type CustomModel,
 	type CustomModelOverride,
@@ -75,6 +76,7 @@ export interface EffectiveSettings {
 	general: Required<GeneralSettings>;
 	dictation: Required<DictationSettings>;
 	dictationProvider: (typeof FACTORY_SETTINGS)["dictationProvider"];
+	voice: Required<VoiceSettings>;
 	agent: {
 		workerRequestConcurrency: number;
 		models: Record<BackgroundModelRole, EffectiveModelSpec | undefined>;
@@ -202,6 +204,7 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 		dictation: {
 			language: record?.dictation?.language ?? FACTORY_SETTINGS.dictation.language,
 		},
+		voice: { tutorMode: record?.voice?.tutorMode ?? FACTORY_SETTINGS.voice.tutorMode },
 		dictationProvider: {
 			provider: record?.dictationProvider?.provider ?? FACTORY_SETTINGS.dictationProvider.provider,
 			oratio: {

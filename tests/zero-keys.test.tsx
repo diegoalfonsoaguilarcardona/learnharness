@@ -131,7 +131,7 @@ const catalog = (strongProvider: string | null, ...keyedProviders: string[]): Mo
 		visualMaker: null,
 		extractor: null,
 		auditor: null,
-		sideQuestion: null,
+		sideQuestion: null, friendlyAgent: null,
 	},
 	slots: {
 		strong: strongProvider

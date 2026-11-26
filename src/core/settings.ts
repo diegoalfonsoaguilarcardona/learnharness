@@ -59,6 +59,8 @@ export const BACKGROUND_MODEL_ROLES = [
 	// (agent.models.sideQuestion). The role itself runs in the foreground,
 	// despite the list's name.
 	"sideQuestion",
+	// The tutor-voice summarizer (friendly agent): background, runs on the cheap slot.
+	"friendlyAgent",
 ] as const;
 
 export type BackgroundModelRole = (typeof BACKGROUND_MODEL_ROLES)[number];
@@ -336,6 +338,7 @@ export const ROLE_SLOT: Readonly<Record<ModelRole, ModelSlotName>> = {
 	visualMaker: "vision",
 	pdfReader: "vision",
 	sideQuestion: "strong", // the conversation chain, like prober/teacher (resolveSideQuestionSpec)
+	friendlyAgent: "cheap", // a short spoken summary per round — no need for the strong model
 };
 
 /** General settings — app-level behavior. Version DISPLAY and plans login
@@ -348,6 +351,13 @@ export interface GeneralSettings {
 /** One app-wide dictation preference, shared by every composer. */
 export interface DictationSettings {
 	language?: DictationLanguage;
+}
+
+/** The tutor's voice. Its own section (replace-whole PUTs, like dictationProvider). */
+export interface VoiceSettings {
+	/** Tutor mode: after each round a short spoken summary is generated and
+	 *  read aloud. Absent = off (it costs a model call per round). */
+	tutorMode?: boolean;
 }
 
 /** Which speech-to-text engine dictation uses, and Oratio's connection. Its own
@@ -540,6 +550,7 @@ export interface UserSettings {
 	general?: GeneralSettings;
 	dictation?: DictationSettings;
 	dictationProvider?: DictationProviderSettings;
+	voice?: VoiceSettings;
 	/** Explicit app-wide opt-in; absent/invalid is off, including older records. */
 	claudeCode?: { enabled?: boolean };
 	agent?: AgentSettings;
@@ -567,6 +578,7 @@ export interface FactorySettings {
 		provider: DictationProvider;
 		oratio: { mode: OratioMode; serverUrl: string; localUrl: string };
 	};
+	voice: Required<VoiceSettings>;
 	appearance: {
 		theme: string;
 		background: string | null;
@@ -598,6 +610,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		provider: "deepgram",
 		oratio: { mode: "server", serverUrl: DEFAULT_ORATIO_SERVER_URL, localUrl: DEFAULT_ORATIO_LOCAL_URL },
 	},
+	voice: { tutorMode: false },
 	appearance: {
 		theme: "default",
 		background: null, // null = the active theme's background
@@ -961,6 +974,12 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 	}
 	if (r.dictationProvider !== undefined) {
 		out.dictationProvider = sanitizeDictationProvider(r.dictationProvider);
+	}
+	if (r.voice !== undefined) {
+		const raw = r.voice;
+		out.voice = raw !== null && typeof raw === "object" && !Array.isArray(raw) &&
+			typeof (raw as Record<string, unknown>).tutorMode === "boolean"
+			? { tutorMode: (raw as { tutorMode: boolean }).tutorMode } : {};
 	}
 	if (r.claudeCode !== undefined) {
 		const raw = r.claudeCode;

@@ -47,6 +47,16 @@ Oratio records opus/webm, cuts it into chunks of about 8 minutes (Vercel caps re
 
 Then, either way: use the microphone or **Mod+D** to start and stop. Review the text before sending. **Esc cancellation discards the pending transcript**; stop normally to keep it.
 
+## Tutor voice
+
+Switch on **Tutor mode** in the strip above the message box. After each round, a short **friendly tutor** turns what was just taught (the lesson text, the question waiting for you, anything it built) into a few spoken sentences, in the language of the lesson, and reads them aloud with your system's voices (on macOS, the installed system voices; nothing to configure).
+
+- The strip shows the latest summary with **Play / Pause, Replay and Stop**. Only summaries that arrive while the page is open play by themselves; opening an old session never starts talking.
+- **Starting to dictate silences the voice at once**, so you can answer over it.
+- The summary never reveals the answer to a question that is waiting, and it is stored beside the session, not inside it: the tutor model never sees these summaries.
+- It costs one extra, short model call per round, which is why it is off by default. It uses your **Cheap** model slot (there is a `friendlyAgent` role for a per-role override).
+- If no Cheap model is configured, or the call fails, the round simply has no spoken summary; nothing else is affected.
+
 ## Use local files in a session
 
 In the desktop app, use the paperclip's **Files** or **Folder** choice, or drag files/folders into the content area, to insert their local paths. Files supports any file type and multiple selections; Folder attaches one directory path, including an empty folder, without expanding or reading its contents. Newly picked or dropped known folders get a trailing directory separator so their Folder icon survives saved messages and reloads; files stay unchanged. Older unmarked paths are not retrospectively classified. The agent can then locate/read supported content on the machine running LearnHarness under the existing file-access guards; attaching a path does not grant permissions. This is **not an upload**: originals stay where they are. Ordinary browsers cannot expose these local paths through the picker or drag-and-drop; you can paste a full path instead.
