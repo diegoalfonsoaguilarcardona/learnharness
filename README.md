@@ -97,8 +97,11 @@ It runs the **production build**: the first time (and again only after the code 
 | --- | --- |
 | Force a rebuild | `./lanzar.sh --rebuild` |
 | Development mode (compiles each screen on first visit; for hacking on the code) | `./lanzar.sh --dev` |
+| See what it would do, without doing it | `./lanzar.sh --simular` |
 | Use the data of the installed desktop app (quit the app first) | `DATA_ROOT="$HOME/Library/Application Support/LearnHarness" ./lanzar.sh` |
 | Use another port | `PORT=3001 ./lanzar.sh` |
+
+**Disk space.** In production mode the launcher keeps the folder small: whatever is only needed to *build* (the build cache, the desktop "standalone" copy, the development cache and the plugins' own dependencies) is generated when a build is needed and deleted before the app starts, and again when you stop it. If nothing has to be rebuilt, those folders simply stay empty. The trade-off is that a rebuild is slower and re-downloads the plugin dependencies (it needs internet). `--dev` keeps what development mode needs.
 
 On a fresh checkout it installs the dependencies first. It refuses to start if the port is already in use. Stop it with `Ctrl+C`.
 
