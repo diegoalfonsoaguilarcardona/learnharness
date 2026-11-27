@@ -101,13 +101,16 @@ export function useTtsSettings() {
  *  default stay absent (the stored-delta discipline). */
 export function ttsSection(current: EffectiveTts, patch: {
 	provider?: EffectiveTts["provider"];
+	system?: Partial<EffectiveTts["system"]>;
 	kokoro?: Partial<EffectiveTts["kokoro"]>;
 	gemini?: Partial<EffectiveTts["gemini"]>;
 }, factory: EffectiveTts): TtsSettings {
+	const system = { ...current.system, ...patch.system };
 	const kokoro = { ...current.kokoro, ...patch.kokoro };
 	const gemini = { ...current.gemini, ...patch.gemini };
 	return {
 		provider: patch.provider ?? current.provider,
+		...(system.voice ? { system: { voice: system.voice } } : {}),
 		kokoro: {
 			...(kokoro.url && kokoro.url !== factory.kokoro.url ? { url: kokoro.url } : {}),
 			...(kokoro.voice ? { voice: kokoro.voice } : {}),

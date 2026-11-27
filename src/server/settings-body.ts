@@ -34,7 +34,7 @@ import type {
 import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, EXTRACTION_CHUNK_TOKENS_FLOOR, isTranscriptMaxWidth, MODEL_SLOTS, TRANSCRIPT_WIDTH_MAX_REM, TRANSCRIPT_WIDTH_MIN_REM } from "../core/settings.ts";
 import { WRITABLE_TOOL_KEYS } from "../core/pending.ts";
 import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
-import { GEMINI_MODEL_PATTERN, GEMINI_VOICE_PATTERN, KOKORO_VOICE_PATTERN, TTS_PROVIDERS, isTtsProvider } from "../core/tts.ts";
+import { GEMINI_MODEL_PATTERN, GEMINI_VOICE_PATTERN, KOKORO_VOICE_PATTERN, SYSTEM_VOICE_PATTERN, TTS_PROVIDERS, isTtsProvider } from "../core/tts.ts";
 import { isDictationLanguage, isDictationProvider, isOratioMode, normalizeOratioUrl } from "../core/dictation.ts";
 import { parseFileAccessSettings } from "../core/file-access.ts";
 
@@ -523,6 +523,17 @@ export function parseTtsSettingsBody(body: unknown): SettingsBodyResult<TtsSetti
 	if (raw.provider !== undefined) {
 		if (!isTtsProvider(raw.provider)) return { ok: false, error: `provider must be one of: ${TTS_PROVIDERS.join(", ")}` };
 		settings.provider = raw.provider;
+	}
+	if (raw.system !== undefined) {
+		const sys = asRecord(raw.system);
+		if (!sys) return { ok: false, error: "system must be an object" };
+		if (sys.voice !== undefined) {
+			if (typeof sys.voice !== "string") return { ok: false, error: "system.voice must be a string" };
+			if (sys.voice.trim()) {
+				if (!SYSTEM_VOICE_PATTERN.test(sys.voice.trim())) return { ok: false, error: "system.voice has invalid characters" };
+				settings.system = { voice: sys.voice.trim() };
+			}
+		}
 	}
 	if (raw.kokoro !== undefined) {
 		const k = asRecord(raw.kokoro);

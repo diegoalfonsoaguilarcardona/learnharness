@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it, test } from "node:test";
 import { parseHTML } from "linkedom";
 import { createRemoteTtsPlayer } from "../components/tts/remote-player.ts";
-import type { TtsPlayer, TtsStatus } from "../components/tts/tts-player.ts";
+import { isNoveltyVoice, pickVoice, type TtsPlayer, type TtsStatus, type VoiceLike } from "../components/tts/tts-player.ts";
 import { createTtsStore, ttsSection } from "../components/tts-preference.ts";
-import { TtsSettingRows, sampleLine } from "../components/tts-setting.tsx";
+import { TtsSettingRows, sampleLine, voicesForLanguage } from "../components/tts-setting.tsx";
 import { TutorStrip } from "../components/tutor-voice.tsx";
 import { ServerEventsProvider, type NotifySource } from "../components/server-events.tsx";
 import { notifySettingsSaved } from "../components/settings-signal.ts";
@@ -206,9 +206,9 @@ let dispose: (() => Promise<void>) | undefined;
 afterEach(async () => { await dispose?.(); restore?.(); dispose = undefined; restore = undefined; });
 const settle = () => act(async () => { await new Promise((r) => setImmediate(r)); });
 
-async function mount(element: (source: NotifySource) => React.ReactNode, state: { record: UserSettings; stored?: TutorSummary[]; ttsFails?: boolean }) {
+async function mount(element: (source: NotifySource) => React.ReactNode, state: { record: UserSettings; stored?: TutorSummary[]; ttsFails?: boolean; voices?: VoiceLike[] }) {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
-	const out = { puts: [] as unknown[], ttsPosts: [] as { text: string; lang?: string }[], spoken: [] as string[] };
+	const out = { puts: [] as unknown[], ttsPosts: [] as { text: string; lang?: string }[], spoken: [] as string[], voicesUsed: [] as (string | null)[] };
 	const handlers: Record<string, (d: string) => void> = {};
 	const source: NotifySource = { close() {}, onOpen() {}, onEvent: (n, cb) => { handlers[n] = cb; } };
 	FakeAudio.all = [];
@@ -240,7 +240,7 @@ async function mount(element: (source: NotifySource) => React.ReactNode, state: 
 	class Utterance { constructor(public text: string) {} lang = ""; voice: unknown = null; onstart: null | (() => void) = null; onend: null | (() => void) = null; onerror: null | (() => void) = null; }
 	for (const [key, value] of Object.entries({
 		SpeechSynthesisUtterance: Utterance,
-		speechSynthesis: { getVoices: () => [], speak: (u: Utterance) => { out.spoken.push(u.text); }, cancel() {}, pause() {}, resume() {} },
+		speechSynthesis: { getVoices: () => state.voices ?? [], speak: (u: Utterance) => { out.spoken.push(u.text); out.voicesUsed.push((u.voice as { name?: string } | null)?.name ?? null); }, cancel() {}, pause() {}, resume() {} },
 	})) {
 		previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
 		Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -325,4 +325,97 @@ test("Settings: choosing a provider saves the section and reveals its rows; Test
 	assert.deepEqual(f.out.ttsPosts, [{ text: sampleLine("es-419").text, lang: "es" }]);
 	assert.match(f.q("tts-test-note")!.textContent!, /Could not use it \(Gemini voice needs a Google \(Gemini\) API key\); played with the system voice/);
 	assert.equal(f.out.spoken.length, 1, "the failure is audible: the system voice read the sample");
+});
+
+// The exact Spanish voices Chrome reported on the owner's Mac (Nov 2026).
+const CHROME_ES: VoiceLike[] = [
+	{ name: "Eddy (Spanish (Spain))", lang: "es-ES", localService: true },
+	{ name: "Eddy (Spanish (Mexico))", lang: "es-MX", localService: true },
+	{ name: "Flo (Spanish (Mexico))", lang: "es-MX", localService: true },
+	{ name: "Grandma (Spanish (Mexico))", lang: "es-MX", localService: true },
+	{ name: "Mónica", lang: "es-ES", localService: true },
+	{ name: "Paulina", lang: "es-MX", localService: true },
+	{ name: "Reed (Spanish (Spain))", lang: "es-ES", localService: true },
+	{ name: "Google español", lang: "es-ES", localService: false },
+	{ name: "Google español de Estados Unidos", lang: "es-US", localService: false },
+];
+
+describe("choosing a system voice", () => {
+	it("recognizes Apple's novelty voices by their nested-parentheses names", () => {
+		assert.equal(isNoveltyVoice("Eddy (Spanish (Spain))"), true);
+		assert.equal(isNoveltyVoice("Grandma (Spanish (Mexico))"), true);
+		for (const ok of ["Mónica", "Paulina", "Diego (Enhanced)", "Isabela (Premium)", "Google español", "Samantha"]) assert.equal(isNoveltyVoice(ok), false, ok);
+	});
+
+	it("never picks a novelty or online voice automatically (the owner's real list, where Eddy used to win)", () => {
+		for (const lang of ["es", "es-419", "es-MX", "es-ES"]) {
+			const picked = pickVoice(CHROME_ES, lang)!;
+			assert.ok(["Mónica", "Paulina"].includes(picked.name), `${lang} → ${picked.name}`);
+		}
+		assert.equal(pickVoice(CHROME_ES, "es-MX")!.name, "Paulina", "an exact locale still wins");
+		assert.equal(pickVoice(CHROME_ES.filter((v) => !v.localService), "es")!.name, "Google español", "online voices remain a last resort");
+	});
+
+	it("a downloaded Enhanced/Premium voice beats the compact ones", () => {
+		const voices = [...CHROME_ES, { name: "Isabela (Enhanced)", lang: "es-AR", localService: true }];
+		assert.equal(pickVoice(voices, "es")!.name, "Isabela (Enhanced)");
+	});
+
+	it("the learner's choice wins for its language, and is ignored for another", () => {
+		const voices = [...CHROME_ES, { name: "Samantha", lang: "en-US", localService: true }];
+		assert.equal(pickVoice(voices, "es", "Mónica")!.name, "Mónica");
+		assert.equal(pickVoice(voices, "es-MX", "Mónica")!.name, "Mónica", "even over the exact-locale voice");
+		assert.equal(pickVoice(voices, "es", "Eddy (Spanish (Spain))")!.name, "Eddy (Spanish (Spain))", "you may choose a novelty voice on purpose");
+		assert.equal(pickVoice(voices, "en", "Mónica")!.name, "Samantha", "a Spanish voice is not used for an English summary");
+		assert.equal(pickVoice(voices, "es", "Nobody")!.name, "Mónica", "an uninstalled choice falls back to automatic");
+	});
+
+	it("the selector lists the learner's language, novelty voices last", () => {
+		const names = voicesForLanguage([...CHROME_ES, { name: "Samantha", lang: "en-US" }], "es-419").map((v) => v.name);
+		assert.deepEqual(names.slice(0, 4), ["Google español", "Google español de Estados Unidos", "Mónica", "Paulina"]);
+		assert.ok(!names.includes("Samantha"));
+		assert.equal(names.at(-1), "Reed (Spanish (Spain))");
+		assert.deepEqual(voicesForLanguage([{ name: "Kyoko", lang: "ja-JP" }], "es").map((v) => v.name), ["Kyoko"], "no voice for the language → show what exists");
+	});
+
+	it("keeps the choice in the saved section only when set", () => {
+		assert.deepEqual(ttsSection(factory, { system: { voice: "Paulina" } }, factory), { provider: "system", system: { voice: "Paulina" }, kokoro: {}, gemini: {} });
+		assert.deepEqual(ttsSection({ ...factory, system: { voice: "Paulina" } }, { provider: "kokoro" }, factory).system, { voice: "Paulina" }, "unrelated changes keep it");
+		assert.equal("system" in ttsSection({ ...factory, system: { voice: "Paulina" } }, { system: { voice: "" } }, factory), false, "Automatic clears it");
+	});
+});
+
+test("Settings: the System voice selector lists installed voices, saves the choice, and Test voice uses it", async () => {
+	const f = await mount(() => <TtsSettingRows />, { record: { version: 1 }, voices: CHROME_ES });
+	const select = f.q("tts-system-voice") as unknown as HTMLSelectElement;
+	const options = Array.from(select.options).map((o) => o.textContent);
+	assert.equal(options[0], "Automatic");
+	assert.ok(options.includes("Mónica") && options.includes("Paulina"));
+	assert.ok(options.includes("Google español (online)"));
+	assert.equal(options.at(-1), "Reed (Spanish (Spain))", "novelty voices at the end");
+	assert.equal(select.value, "");
+
+	await f.pick("tts-system-voice", "Paulina");
+	assert.deepEqual(f.out.puts, [{ provider: "system", system: { voice: "Paulina" }, kokoro: {}, gemini: {} }]);
+	assert.equal((f.q("tts-system-voice") as unknown as HTMLSelectElement).value, "Paulina");
+
+	await f.click("tts-test");
+	assert.deepEqual(f.out.voicesUsed, ["Paulina"]);
+
+	await f.pick("tts-system-voice", "");
+	assert.deepEqual(f.out.puts.at(-1), { provider: "system", kokoro: {}, gemini: {} }, "Automatic removes the saved voice");
+});
+
+test("the tutor strip reads with the chosen voice, not Eddy", async () => {
+	const f = await mount(() => <TutorStrip chatId="chat_1" />, { record: { version: 1, voice: { tutorMode: true }, tts: { system: { voice: "Mónica" } } }, stored: [], voices: CHROME_ES });
+	f.state.stored = [summary(1)];
+	await f.announce();
+	assert.deepEqual(f.out.voicesUsed, ["Mónica"]);
+});
+
+test("the tutor strip without a choice picks a good automatic voice (the original bug: Eddy)", async () => {
+	const f = await mount(() => <TutorStrip chatId="chat_1" />, { record: { version: 1, voice: { tutorMode: true } }, stored: [], voices: CHROME_ES });
+	f.state.stored = [summary(1)];
+	await f.announce();
+	assert.ok(["Mónica", "Paulina"].includes(f.out.voicesUsed[0]!), String(f.out.voicesUsed[0]));
 });

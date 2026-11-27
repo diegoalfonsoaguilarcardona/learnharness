@@ -69,6 +69,17 @@ describe("tts settings", () => {
 		}
 		assert.equal(resolveSettings(sanitizeUserSettings({ version: 1, voice: { tutorMode: true } })).tts.provider, "system", "tts is its own section");
 	});
+	it("the system voice is stored by name and validated", () => {
+		const stored = sanitizeUserSettings({ version: 1, tts: { system: { voice: "Diego (Enhanced)" } } });
+		assert.equal(resolveSettings(stored).tts.system.voice, "Diego (Enhanced)");
+		assert.equal(resolveSettings(null).tts.system.voice, "", "automatic by default");
+		for (const bad of [{ system: { voice: 3 } }, { system: { voice: "a\nb" } }, { system: "x" }]) {
+			assert.equal(resolveSettings(sanitizeUserSettings({ version: 1, tts: bad })).tts.system.voice, "");
+		}
+		assert.deepEqual(parseTtsSettingsBody({ system: { voice: " Paulina " } }), { ok: true, settings: { system: { voice: "Paulina" } } });
+		assert.deepEqual(parseTtsSettingsBody({ system: { voice: "" } }), { ok: true, settings: {} });
+		for (const bad of [{ system: "x" }, { system: { voice: 3 } }, { system: { voice: "a\tb" } }]) assert.equal(parseTtsSettingsBody(bad).ok, false, JSON.stringify(bad));
+	});
 	it("the PUT parser is strict, and empty strings mean unset", () => {
 		assert.deepEqual(parseTtsSettingsBody({ provider: "kokoro", kokoro: { url: "http://127.0.0.1:8880/", voice: "" }, gemini: { model: "", voice: "Kore" } }), {
 			ok: true, settings: { provider: "kokoro", kokoro: { url: "http://127.0.0.1:8880" }, gemini: { voice: "Kore" } },

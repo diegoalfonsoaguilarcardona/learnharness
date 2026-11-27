@@ -10,6 +10,8 @@ export type TtsStatus = "idle" | "speaking" | "paused";
 export interface SpeakOptions {
 	/** BCP-47 language (or just the base, "es"). Picks a matching voice. */
 	lang?: string;
+	/** A voice the learner chose, by name. Honored only when it speaks `lang`. */
+	voiceName?: string;
 }
 
 export interface TtsPlayer {
@@ -33,12 +35,25 @@ export interface VoiceLike {
 	localService?: boolean;
 }
 
+/**
+ * Apple's novelty "Eloquence" voices (Eddy, Flo, Grandma, Reed, Rocko…): Chrome
+ * names them with a parenthetical that itself contains parentheses —
+ * "Eddy (Spanish (Spain))" — and they sound like an 8-bit robot. Never the
+ * automatic choice.
+ */
+export function isNoveltyVoice(name: string): boolean {
+	return /\([^()]*\([^()]*\)[^()]*\)/.test(name);
+}
+
 function voiceScore(voice: VoiceLike): number {
-	// macOS ships higher-quality neural/"Premium" voices next to the compact ones.
 	let score = 0;
+	// macOS ships higher-quality neural/"Premium" voices next to the compact ones.
 	if (/premium|enhanced|neural|siri/i.test(voice.name)) score += 4;
 	if (voice.localService) score += 1;
 	if (voice.default) score += 0.5;
+	if (isNoveltyVoice(voice.name)) score -= 2;
+	// Chrome's online "Google …" voices stop mid-sentence after ~15 s: last resort.
+	if (voice.localService === false) score -= 4;
 	return score;
 }
 
@@ -47,7 +62,13 @@ function voiceScore(voice: VoiceLike): number {
  * (exact locale wins over base-only), then the highest quality hint. Undefined
  * when nothing matches — the engine then uses its own default for `lang`.
  */
-export function pickVoice<T extends VoiceLike>(voices: readonly T[], lang?: string): T | undefined {
+export function pickVoice<T extends VoiceLike>(voices: readonly T[], lang?: string, voiceName?: string): T | undefined {
+	const baseOf = (l: string) => l.toLowerCase().replace("_", "-").split("-")[0]!;
+	// The learner's own choice wins — unless this summary is in another language.
+	if (voiceName) {
+		const chosen = voices.find((v) => v.name === voiceName);
+		if (chosen && (!lang || baseOf(chosen.lang) === baseOf(lang))) return chosen;
+	}
 	if (!lang) return undefined;
 	const wanted = lang.toLowerCase().replace("_", "-");
 	const base = wanted.split("-")[0]!;
@@ -86,7 +107,7 @@ export function createSystemTtsPlayer(
 			synth.cancel();
 			const utterance = new Utterance(text);
 			if (options?.lang) utterance.lang = options.lang;
-			const voice = pickVoice(synth.getVoices() as VoiceLike[], options?.lang);
+			const voice = pickVoice(synth.getVoices() as VoiceLike[], options?.lang, options?.voiceName);
 			if (voice) utterance.voice = voice as SpeechSynthesisVoice;
 			utterance.onstart = () => { if (current === utterance) set("speaking"); };
 			utterance.onend = () => { if (current === utterance) { current = null; set("idle"); } };

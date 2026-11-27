@@ -85,3 +85,5 @@ export function pcmToWav(pcm: Uint8Array, sampleRate = 24_000, channels = 1): Ui
 export const KOKORO_VOICE_PATTERN = /^[A-Za-z0-9_+-]{1,64}$/;
 export const GEMINI_VOICE_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 export const GEMINI_MODEL_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+/** A system voice is named by the OS ("Paulina", "Diego (Enhanced)"): any printable text. */
+export const SYSTEM_VOICE_PATTERN = /^[^\u0000-\u001f]{1,120}$/;

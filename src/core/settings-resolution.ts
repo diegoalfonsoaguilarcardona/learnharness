@@ -208,6 +208,7 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 		voice: { tutorMode: record?.voice?.tutorMode ?? FACTORY_SETTINGS.voice.tutorMode },
 		tts: {
 			provider: record?.tts?.provider ?? FACTORY_SETTINGS.tts.provider,
+			system: { voice: record?.tts?.system?.voice ?? FACTORY_SETTINGS.tts.system.voice },
 			kokoro: {
 				url: record?.tts?.kokoro?.url ?? FACTORY_SETTINGS.tts.kokoro.url,
 				voice: record?.tts?.kokoro?.voice ?? FACTORY_SETTINGS.tts.kokoro.voice,

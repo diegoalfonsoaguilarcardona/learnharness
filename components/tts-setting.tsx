@@ -5,7 +5,7 @@ import { FACTORY_SETTINGS, GEMINI_VOICES, TTS_PROVIDERS, isTtsProvider, type Tts
 import { CommitInput, SettingsRow, ThinSelect } from "@/components/settings/controls";
 import { Button } from "@/components/ui/button";
 import { useTtsSettings, ttsSection, type EffectiveTts } from "@/components/tts-preference";
-import { createSystemTtsPlayer } from "@/components/tts/tts-player";
+import { createSystemTtsPlayer, isNoveltyVoice, type VoiceLike } from "@/components/tts/tts-player";
 import { createRemoteTtsPlayer } from "@/components/tts/remote-player";
 
 const PROVIDER_LABELS: Record<TtsProvider, string> = {
@@ -22,11 +22,33 @@ export function sampleLine(language: string | undefined): { text: string; lang: 
 		: { text: "Hi, I'm your tutor. This is how I sound when I summarize each round of the lesson.", lang: "en" };
 }
 
+/** The voices this browser can speak with, kept fresh (Chrome loads them late). */
+function useSystemVoices(): VoiceLike[] {
+	const read = () => (typeof speechSynthesis === "undefined" ? [] : (speechSynthesis.getVoices() as VoiceLike[]));
+	const [voices, setVoices] = useState<VoiceLike[]>(read);
+	useEffect(() => {
+		if (typeof speechSynthesis === "undefined") return;
+		const update = () => setVoices(read());
+		update();
+		speechSynthesis.addEventListener?.("voiceschanged", update);
+		return () => speechSynthesis.removeEventListener?.("voiceschanged", update);
+	}, []);
+	return voices;
+}
+
+/** Only the learner's language (the tutor speaks it), the OS novelty voices last. */
+export function voicesForLanguage(voices: readonly VoiceLike[], language: string | undefined): VoiceLike[] {
+	const base = (language ?? "en").toLowerCase().split("-")[0]!;
+	const same = voices.filter((v) => v.lang.toLowerCase().replace("_", "-").split("-")[0] === base);
+	return [...(same.length ? same : voices)].sort((a, b) => Number(isNoveltyVoice(a.name)) - Number(isNoveltyVoice(b.name)) || a.name.localeCompare(b.name));
+}
+
 /** Rows for Settings → Providers → Tutor voice. */
 export function TtsSettingRows() {
 	const { settings, saving, error, load, save } = useTtsSettings();
 	useEffect(() => { void load(); }, [load]);
 	const system = useMemo(() => createSystemTtsPlayer(), []);
+	const installed = useSystemVoices();
 	/** The outcome of the last "Test voice": which voice actually spoke, or why not. */
 	const [testNote, setTestNote] = useState<string | null>(null);
 	const player = useMemo(
@@ -48,7 +70,7 @@ export function TtsSettingRows() {
 		setTestNote(null);
 		const sample = sampleLine(typeof navigator === "undefined" ? undefined : navigator.language);
 		// "System voice" speaks directly; a remote provider goes through the same path as the tutor.
-		(settings.provider === "system" ? system : player).speak(sample.text, { lang: sample.lang });
+		(settings.provider === "system" ? system : player).speak(sample.text, { lang: sample.lang, voiceName: settings.system.voice || undefined });
 	};
 
 	return <>
@@ -85,6 +107,16 @@ export function TtsSettingRows() {
 				</ThinSelect>
 			</SettingsRow>
 		</>}
+		<SettingsRow label="System voice" hint={settings.provider === "system" ? undefined : "Also used if the chosen voice fails"} testid="row-tts-system-voice">
+			<ThinSelect value={settings.system.voice} ariaLabel="System voice" testid="tts-system-voice" disabled={disabled}
+				onChange={(next) => { void commit({ system: { voice: next } }); }}>
+				<option value="">Automatic</option>
+				{voicesForLanguage(installed, typeof navigator === "undefined" ? undefined : navigator.language).map((v) => (
+					<option key={`${v.name}|${v.lang}`} value={v.name}>{v.name}{v.localService === false ? " (online)" : ""}</option>
+				))}
+				{settings.system.voice && !installed.some((v) => v.name === settings.system.voice) && <option value={settings.system.voice}>{settings.system.voice} (not installed)</option>}
+			</ThinSelect>
+		</SettingsRow>
 		<SettingsRow label="Hear it" testid="row-tts-test">
 			<Button type="button" variant="ghost" data-testid="tts-test" onClick={test}>Test voice</Button>
 		</SettingsRow>

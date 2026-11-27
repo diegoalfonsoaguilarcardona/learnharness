@@ -41,7 +41,7 @@ import {
 } from "./dictation.ts";
 import {
 	DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_VOICE, DEFAULT_KOKORO_URL, GEMINI_MODEL_PATTERN, GEMINI_VOICE_PATTERN,
-	KOKORO_VOICE_PATTERN, isTtsProvider, type TtsProvider,
+	KOKORO_VOICE_PATTERN, SYSTEM_VOICE_PATTERN, isTtsProvider, type TtsProvider,
 } from "./tts.ts";
 import { parseFileAccessSettings, type FileAccessSettings } from "./file-access.ts";
 import { COLOR_OVERRIDE_KEYS, isThemeId, type AppearanceColorOverrides } from "./themes.ts";
@@ -369,6 +369,11 @@ export interface VoiceSettings {
  *  keys are never here — Gemini uses the Google provider key. */
 export interface TtsSettings {
 	provider?: TtsProvider;
+	system?: {
+		/** A specific OS voice by name; absent = automatic by language. Also the
+		 *  fallback voice when a remote provider fails. */
+		voice?: string;
+	};
 	kokoro?: {
 		/** Kokoro-FastAPI base URL. */
 		url?: string;
@@ -603,6 +608,7 @@ export interface FactorySettings {
 	voice: Required<VoiceSettings>;
 	tts: {
 		provider: TtsProvider;
+		system: { voice: string };
 		kokoro: { url: string; voice: string };
 		gemini: { model: string; voice: string };
 	};
@@ -640,6 +646,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 	voice: { tutorMode: false },
 	tts: {
 		provider: "system",
+		system: { voice: "" },
 		kokoro: { url: DEFAULT_KOKORO_URL, voice: "" },
 		gemini: { model: DEFAULT_GEMINI_MODEL, voice: DEFAULT_GEMINI_VOICE },
 	},
@@ -989,6 +996,9 @@ function sanitizeTts(raw: unknown): TtsSettings {
 	const out: TtsSettings = {};
 	if (isTtsProvider(r.provider)) out.provider = r.provider;
 	const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+	if (isObj(r.system) && typeof r.system.voice === "string" && SYSTEM_VOICE_PATTERN.test(r.system.voice)) {
+		out.system = { voice: r.system.voice };
+	}
 	if (isObj(r.kokoro)) {
 		const kokoro: NonNullable<TtsSettings["kokoro"]> = {};
 		const url = normalizeOratioUrl(r.kokoro.url, "http");
