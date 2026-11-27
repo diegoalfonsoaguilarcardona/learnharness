@@ -2,7 +2,7 @@ import React, { act } from "react";
 import assert from "node:assert/strict";
 import { afterEach, describe, it, test } from "node:test";
 import { parseHTML } from "linkedom";
-import { createSystemTtsPlayer, pickVoice, type TtsPlayer, type TtsStatus, type VoiceLike } from "../components/tts/tts-player.ts";
+import { createSystemTtsPlayer, pickVoice, splitForSpeech, type TtsPlayer, type TtsStatus, type VoiceLike } from "../components/tts/tts-player.ts";
 import { createVoiceStore } from "../components/voice-preference.ts";
 import { TutorStrip } from "../components/tutor-voice.tsx";
 import { ServerEventsProvider, type NotifySource } from "../components/server-events.tsx";
@@ -15,7 +15,7 @@ describe("pickVoice", () => {
 		{ name: "Alex", lang: "en-US", default: true, localService: true },
 		{ name: "Monica", lang: "es-ES", localService: true },
 		{ name: "Paulina (Premium)", lang: "es-MX", localService: true },
-		{ name: "Jorge", lang: "es-ES", localService: false },
+		{ name: "Jorge", lang: "es-ES", localService: true },
 	];
 	it("matches the language and prefers quality, then an exact locale", () => {
 		assert.equal(pickVoice(voices, "es")?.name, "Paulina (Premium)");
@@ -91,6 +91,64 @@ describe("createSystemTtsPlayer", () => {
 		assert.equal(none.isSupported(), false);
 		none.speak("x"); none.pause(); none.resume(); none.stop();
 		assert.equal(none.getStatus(), "idle");
+	});
+});
+
+describe("speaking in short pieces", () => {
+	it("splits at sentence ends, packs short ones together, and never exceeds the limit", () => {
+		assert.deepEqual(splitForSpeech("Hola mundo."), ["Hola mundo."]);
+		assert.deepEqual(splitForSpeech("Uno. Dos. Tres."), ["Uno. Dos. Tres."], "short sentences share a piece");
+		const long = Array.from({ length: 12 }, (_, i) => `Esta es la frase número ${i + 1} de la prueba larga.`).join(" ");
+		const chunks = splitForSpeech(long, 100);
+		assert.ok(chunks.length > 3);
+		for (const c of chunks) assert.ok(c.length <= 100, `${c.length}: ${c}`);
+		assert.equal(chunks.join(" "), long, "nothing is lost or reordered");
+		for (const c of chunks) assert.match(c, /[.]$/, "pieces end at sentence boundaries");
+	});
+	it("breaks a very long sentence at commas, then at words", () => {
+		const commas = splitForSpeech(`${"palabra, ".repeat(40)}fin`, 60);
+		for (const c of commas) assert.ok(c.length <= 60);
+		const noPunctuation = splitForSpeech("a ".repeat(200).trim(), 50);
+		for (const c of noPunctuation) assert.ok(c.length > 0 && c.length <= 50);
+		assert.equal(noPunctuation.join(" ").replace(/\s+/g, " "), "a ".repeat(200).trim());
+		assert.deepEqual(splitForSpeech("   "), []);
+	});
+
+	it("speaks the pieces in order with the chosen voice and is idle only after the last one", () => {
+		FakeUtterance.all = [];
+		const voices: VoiceLike[] = [{ name: "Google español", lang: "es-ES", localService: false }, { name: "Mónica", lang: "es-ES", localService: true }];
+		const { synth, log } = fakeSynth(voices);
+		const player = createSystemTtsPlayer(synth, FakeUtterance as unknown as typeof SpeechSynthesisUtterance);
+		const text = Array.from({ length: 10 }, (_, i) => `Frase número ${i + 1} con bastante texto para ocupar espacio.`).join(" ");
+		player.speak(text, { lang: "es" });
+		assert.ok(FakeUtterance.all.length > 1, "a long summary becomes several utterances");
+		assert.equal(FakeUtterance.all.map((u) => u.text).join(" "), text);
+		assert.ok(FakeUtterance.all.every((u) => (u.voice as { name: string }).name === "Google español"), "the good online voice is the automatic choice");
+		assert.equal(log[0], "cancel");
+		FakeUtterance.all.slice(0, -1).forEach((u) => u.onend?.());
+		assert.equal(player.getStatus(), "speaking", "still speaking until the last piece ends");
+		FakeUtterance.all.at(-1)!.onend?.();
+		assert.equal(player.getStatus(), "idle");
+	});
+
+	it("retries once with a local voice when an online voice fails (offline), and ignores its own cancellations", () => {
+		FakeUtterance.all = [];
+		const voices: VoiceLike[] = [{ name: "Google español", lang: "es-ES", localService: false }, { name: "Mónica", lang: "es-ES", localService: true }];
+		const { synth, log } = fakeSynth(voices);
+		const player = createSystemTtsPlayer(synth, FakeUtterance as unknown as typeof SpeechSynthesisUtterance);
+		player.speak("Hola, esto es una prueba.", { lang: "es" });
+		const first = FakeUtterance.all[0]!;
+		assert.equal((first.voice as { name: string }).name, "Google español");
+		(first.onerror as unknown as (e: { error: string }) => void)({ error: "network" });
+		assert.equal(FakeUtterance.all.length, 2, "one retry");
+		assert.equal((FakeUtterance.all[1]!.voice as { name: string }).name, "Mónica");
+		assert.equal(log.filter((l) => l === "cancel").length, 2, "the failed run is cancelled before the retry");
+		assert.equal(player.getStatus(), "speaking");
+		(first.onerror as unknown as (e: { error: string }) => void)({ error: "canceled" }); // a late event from the dead run
+		assert.equal(player.getStatus(), "speaking", "a dead run cannot end the new one");
+		(FakeUtterance.all[1]!.onerror as unknown as (e: { error: string }) => void)({ error: "synthesis-failed" });
+		assert.equal(player.getStatus(), "idle", "a local voice that fails ends the run (no loop)");
+		assert.equal(FakeUtterance.all.length, 2);
 	});
 });
 

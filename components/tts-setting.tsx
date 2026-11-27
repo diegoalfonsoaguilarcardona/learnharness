@@ -5,6 +5,7 @@ import { FACTORY_SETTINGS, GEMINI_VOICES, TTS_PROVIDERS, isTtsProvider, type Tts
 import { CommitInput, SettingsRow, ThinSelect } from "@/components/settings/controls";
 import { Button } from "@/components/ui/button";
 import { useTtsSettings, ttsSection, type EffectiveTts } from "@/components/tts-preference";
+import { useDictationLanguage } from "@/components/dictation-preference";
 import { createSystemTtsPlayer, isNoveltyVoice, type VoiceLike } from "@/components/tts/tts-player";
 import { createRemoteTtsPlayer } from "@/components/tts/remote-player";
 
@@ -49,6 +50,9 @@ export function TtsSettingRows() {
 	useEffect(() => { void load(); }, [load]);
 	const system = useMemo(() => createSystemTtsPlayer(), []);
 	const installed = useSystemVoices();
+	/** The language the tutor speaks is the one the learner works in: their dictation
+	 *  language, not the browser's UI language (which may be English). */
+	const { language: lessonLanguage } = useDictationLanguage();
 	/** The outcome of the last "Test voice": which voice actually spoke, or why not. */
 	const [testNote, setTestNote] = useState<string | null>(null);
 	const player = useMemo(
@@ -107,14 +111,19 @@ export function TtsSettingRows() {
 				</ThinSelect>
 			</SettingsRow>
 		</>}
-		<SettingsRow label="System voice" hint={settings.provider === "system" ? undefined : "Also used if the chosen voice fails"} testid="row-tts-system-voice">
+		<SettingsRow label="System voice" hint={settings.provider === "system" ? `Voices for ${(lessonLanguage ?? "your language").split("-")[0]} (your dictation language)` : "Also used if the chosen voice fails"} testid="row-tts-system-voice">
 			<ThinSelect value={settings.system.voice} ariaLabel="System voice" testid="tts-system-voice" disabled={disabled}
 				onChange={(next) => { void commit({ system: { voice: next } }); }}>
 				<option value="">Automatic</option>
-				{voicesForLanguage(installed, typeof navigator === "undefined" ? undefined : navigator.language).map((v) => (
-					<option key={`${v.name}|${v.lang}`} value={v.name}>{v.name}{v.localService === false ? " (online)" : ""}</option>
+				{voicesForLanguage(installed, lessonLanguage ?? (typeof navigator === "undefined" ? undefined : navigator.language)).map((v) => (
+					<option key={`${v.name}|${v.lang}`} value={v.name}>{v.name} · {v.lang}{v.localService === false ? " (online)" : ""}</option>
 				))}
-				{settings.system.voice && !installed.some((v) => v.name === settings.system.voice) && <option value={settings.system.voice}>{settings.system.voice} (not installed)</option>}
+				{/* A saved voice the list does not show: say why, instead of a blank select. */}
+				{settings.system.voice && !voicesForLanguage(installed, lessonLanguage ?? (typeof navigator === "undefined" ? undefined : navigator.language)).some((v) => v.name === settings.system.voice) && (
+					<option value={settings.system.voice}>
+						{settings.system.voice} ({installed.some((v) => v.name === settings.system.voice) ? "another language: not used" : "not installed"})
+					</option>
+				)}
 			</ThinSelect>
 		</SettingsRow>
 		<SettingsRow label="Hear it" testid="row-tts-test">

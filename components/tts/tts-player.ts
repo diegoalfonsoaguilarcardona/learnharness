@@ -35,14 +35,17 @@ export interface VoiceLike {
 	localService?: boolean;
 }
 
+/** macOS's English "Novelty" voices: they sing, bleat or buzz. */
+const NOVELTY_NAMES = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/;
+
 /**
- * Apple's novelty "Eloquence" voices (Eddy, Flo, Grandma, Reed, Rocko…): Chrome
- * names them with a parenthetical that itself contains parentheses —
- * "Eddy (Spanish (Spain))" — and they sound like an 8-bit robot. Never the
- * automatic choice.
+ * Apple's novelty voices. The "Eloquence" ones (Eddy, Flo, Grandma, Reed, Rocko…)
+ * reach Chrome named with a parenthetical that itself contains parentheses —
+ * "Eddy (Spanish (Spain))" — and sound like an 8-bit robot; the English ones
+ * (Bells, Zarvox, Good News…) sing and buzz. Never the automatic choice.
  */
 export function isNoveltyVoice(name: string): boolean {
-	return /\([^()]*\([^()]*\)[^()]*\)/.test(name);
+	return /\([^()]*\([^()]*\)[^()]*\)/.test(name) || NOVELTY_NAMES.test(name);
 }
 
 function voiceScore(voice: VoiceLike): number {
@@ -50,10 +53,15 @@ function voiceScore(voice: VoiceLike): number {
 	// macOS ships higher-quality neural/"Premium" voices next to the compact ones.
 	if (/premium|enhanced|neural|siri/i.test(voice.name)) score += 4;
 	if (voice.localService) score += 1;
+	// Chrome's online "Google …" voices sound much better than the compact local
+	// ones. They are read in short pieces (Chrome cuts long utterances off), and a
+	// failure falls back to a local voice.
+	if (voice.localService === false) score += 2;
 	if (voice.default) score += 0.5;
 	if (isNoveltyVoice(voice.name)) score -= 2;
-	// Chrome's online "Google …" voices stop mid-sentence after ~15 s: last resort.
-	if (voice.localService === false) score -= 4;
+	// Latin-American Spanish is the larger audience: prefer it to Spain's when the
+	// summary names no region.
+	if (/^es[-_](?!es\b)/i.test(voice.lang)) score += 0.25;
 	return score;
 }
 
@@ -79,20 +87,77 @@ export function pickVoice<T extends VoiceLike>(voices: readonly T[], lang?: stri
 	return [...pool].sort((a, b) => voiceScore(b) - voiceScore(a))[0];
 }
 
+/** Pack pieces into chunks of at most `max` characters, never splitting a piece. */
+function pack(pieces: string[], max: number): string[] {
+	const chunks: string[] = [];
+	let current = "";
+	for (const piece of pieces) {
+		if (current && `${current} ${piece}`.length > max) { chunks.push(current); current = ""; }
+		current = current ? `${current} ${piece}` : piece;
+	}
+	if (current) chunks.push(current);
+	return chunks;
+}
+
+/**
+ * Split text into short pieces to speak one after another. Chrome stops a long
+ * utterance after ~15 s, which cuts online voices mid-sentence; short pieces
+ * avoid it. Splits at sentence ends, then commas, then words.
+ */
+export function splitForSpeech(text: string, max = 160): string[] {
+	const sentences = text.trim().split(/(?<=[.!?…])\s+/).filter(Boolean);
+	const pieces = sentences.flatMap((sentence) => {
+		if (sentence.length <= max) return [sentence];
+		const clauses = sentence.split(/(?<=[,;:])\s+/).filter(Boolean);
+		return pack(clauses.flatMap((c) => (c.length <= max ? [c] : pack(c.split(/\s+/), max))), max);
+	});
+	return pack(pieces, max);
+}
+
 /** The browser/Electron `speechSynthesis`, behind the TtsPlayer interface. */
 export function createSystemTtsPlayer(
 	synth: SpeechSynthesis | undefined = typeof speechSynthesis === "undefined" ? undefined : speechSynthesis,
 	Utterance: typeof SpeechSynthesisUtterance | undefined = typeof SpeechSynthesisUtterance === "undefined" ? undefined : SpeechSynthesisUtterance,
 ): TtsPlayer {
 	let status: TtsStatus = "idle";
-	/** The utterance whose events count. cancel() fires a late error on the one it kills. */
-	let current: SpeechSynthesisUtterance | null = null;
+	/** The run whose events count. cancel() fires late errors on the pieces it kills. */
+	let current: object | null = null;
 	const listeners = new Set<(status: TtsStatus) => void>();
 	const set = (next: TtsStatus) => {
 		if (next === status) return;
 		status = next;
 		for (const listener of [...listeners]) listener(status);
 	};
+
+	/** Speak `chunks` in order with one voice. An online voice that fails (offline,
+	 *  blocked) is retried once with a local voice. */
+	function run(chunks: string[], lang: string | undefined, voice: VoiceLike | undefined, canRetryLocal: boolean) {
+		if (!synth || !Utterance) return;
+		const mine = {};
+		current = mine;
+		chunks.forEach((chunk, i) => {
+			const utterance = new Utterance(chunk);
+			if (lang) utterance.lang = lang;
+			if (voice) utterance.voice = voice as SpeechSynthesisVoice;
+			const last = i === chunks.length - 1;
+			utterance.onstart = () => { if (current === mine) set("speaking"); };
+			utterance.onend = () => { if (current === mine && last) { current = null; set("idle"); } };
+			utterance.onerror = (event) => {
+				if (current !== mine) return;
+				const reason = (event as { error?: string } | undefined)?.error;
+				if (reason === "canceled" || reason === "interrupted") return; // that was us
+				if (voice && voice.localService === false && canRetryLocal) {
+					const local = pickVoice((synth.getVoices() as VoiceLike[]).filter((v) => v.localService !== false), lang);
+					synth.cancel();
+					run(chunks, lang, local, false);
+					return;
+				}
+				current = null;
+				set("idle");
+			};
+			synth.speak(utterance);
+		});
+	}
 
 	return {
 		isSupported: () => !!synth && !!Utterance,
@@ -105,16 +170,9 @@ export function createSystemTtsPlayer(
 			if (!synth || !Utterance || !text.trim()) return;
 			current = null;
 			synth.cancel();
-			const utterance = new Utterance(text);
-			if (options?.lang) utterance.lang = options.lang;
 			const voice = pickVoice(synth.getVoices() as VoiceLike[], options?.lang, options?.voiceName);
-			if (voice) utterance.voice = voice as SpeechSynthesisVoice;
-			utterance.onstart = () => { if (current === utterance) set("speaking"); };
-			utterance.onend = () => { if (current === utterance) { current = null; set("idle"); } };
-			utterance.onerror = () => { if (current === utterance) { current = null; set("idle"); } };
-			current = utterance;
 			set("speaking");
-			synth.speak(utterance);
+			run(splitForSpeech(text), options?.lang, voice, true);
 		},
 		pause() {
 			if (!synth || status !== "speaking") return;

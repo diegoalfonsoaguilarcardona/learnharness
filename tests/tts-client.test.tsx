@@ -255,7 +255,7 @@ async function mount(element: (source: NotifySource) => React.ReactNode, state: 
 	const root = createRoot(document.getElementById("root")!);
 	dispose = async () => { await act(async () => { root.unmount(); }); };
 	await act(async () => { root.render(<ServerEventsProvider connect={() => source}>{element(source)}</ServerEventsProvider>); });
-	await act(async () => { notifySettingsSaved("tts"); notifySettingsSaved("voice"); await new Promise((r) => setImmediate(r)); });
+	await act(async () => { notifySettingsSaved("tts"); notifySettingsSaved("voice"); notifySettingsSaved("dictation"); await new Promise((r) => setImmediate(r)); });
 	await settle();
 	return {
 		out, state,
@@ -347,13 +347,15 @@ describe("choosing a system voice", () => {
 		for (const ok of ["Mónica", "Paulina", "Diego (Enhanced)", "Isabela (Premium)", "Google español", "Samantha"]) assert.equal(isNoveltyVoice(ok), false, ok);
 	});
 
-	it("never picks a novelty or online voice automatically (the owner's real list, where Eddy used to win)", () => {
-		for (const lang of ["es", "es-419", "es-MX", "es-ES"]) {
-			const picked = pickVoice(CHROME_ES, lang)!;
-			assert.ok(["Mónica", "Paulina"].includes(picked.name), `${lang} → ${picked.name}`);
+	it("automatically prefers the good online Google voice, never a novelty one, and falls to a compact local voice offline", () => {
+		for (const lang of ["es", "es-419"]) {
+			assert.equal(pickVoice(CHROME_ES, lang)!.name, "Google español de Estados Unidos", lang);
 		}
-		assert.equal(pickVoice(CHROME_ES, "es-MX")!.name, "Paulina", "an exact locale still wins");
-		assert.equal(pickVoice(CHROME_ES.filter((v) => !v.localService), "es")!.name, "Google español", "online voices remain a last resort");
+		assert.equal(pickVoice(CHROME_ES, "es-MX")!.name, "Paulina", "an exact locale narrows the choice first");
+		assert.equal(pickVoice(CHROME_ES, "es-ES")!.name, "Google español");
+		const offline = CHROME_ES.filter((v) => v.localService);
+		assert.equal(pickVoice(offline, "es")!.name, "Paulina", "Latin-American Spanish before Spain's, compact before novelty");
+		for (const v of CHROME_ES) if (isNoveltyVoice(v.name)) assert.notEqual(pickVoice(CHROME_ES, "es")!.name, v.name);
 	});
 
 	it("a downloaded Enhanced/Premium voice beats the compact ones", () => {
@@ -367,7 +369,7 @@ describe("choosing a system voice", () => {
 		assert.equal(pickVoice(voices, "es-MX", "Mónica")!.name, "Mónica", "even over the exact-locale voice");
 		assert.equal(pickVoice(voices, "es", "Eddy (Spanish (Spain))")!.name, "Eddy (Spanish (Spain))", "you may choose a novelty voice on purpose");
 		assert.equal(pickVoice(voices, "en", "Mónica")!.name, "Samantha", "a Spanish voice is not used for an English summary");
-		assert.equal(pickVoice(voices, "es", "Nobody")!.name, "Mónica", "an uninstalled choice falls back to automatic");
+		assert.equal(pickVoice(voices, "es", "Nobody")!.name, "Google español de Estados Unidos", "an uninstalled choice falls back to automatic");
 	});
 
 	it("the selector lists the learner's language, novelty voices last", () => {
@@ -386,13 +388,14 @@ describe("choosing a system voice", () => {
 });
 
 test("Settings: the System voice selector lists installed voices, saves the choice, and Test voice uses it", async () => {
-	const f = await mount(() => <TtsSettingRows />, { record: { version: 1 }, voices: CHROME_ES });
+	const f = await mount(() => <TtsSettingRows />, { record: { version: 1, dictation: { language: "es" } }, voices: [...CHROME_ES, { name: "Samantha", lang: "en-US", localService: true }, { name: "Bells", lang: "en-US", localService: true }] });
 	const select = f.q("tts-system-voice") as unknown as HTMLSelectElement;
 	const options = Array.from(select.options).map((o) => o.textContent);
 	assert.equal(options[0], "Automatic");
-	assert.ok(options.includes("Mónica") && options.includes("Paulina"));
-	assert.ok(options.includes("Google español (online)"));
-	assert.equal(options.at(-1), "Reed (Spanish (Spain))", "novelty voices at the end");
+	assert.ok(options.includes("Mónica · es-ES") && options.includes("Paulina · es-MX"));
+	assert.ok(options.includes("Google español · es-ES (online)"));
+	assert.ok(!options.some((o) => /Samantha|Bells/.test(o ?? "")), "only the lesson language (your dictation language, not the browser's)");
+	assert.equal(options.at(-1), "Reed (Spanish (Spain)) · es-ES", "novelty voices at the end");
 	assert.equal(select.value, "");
 
 	await f.pick("tts-system-voice", "Paulina");
@@ -417,5 +420,21 @@ test("the tutor strip without a choice picks a good automatic voice (the origina
 	const f = await mount(() => <TutorStrip chatId="chat_1" />, { record: { version: 1, voice: { tutorMode: true } }, stored: [], voices: CHROME_ES });
 	f.state.stored = [summary(1)];
 	await f.announce();
-	assert.ok(["Mónica", "Paulina"].includes(f.out.voicesUsed[0]!), String(f.out.voicesUsed[0]));
+	assert.equal(f.out.voicesUsed[0], "Google español de Estados Unidos");
+});
+
+test("a saved voice from another language is shown as such, not as a blank selector (the owner had Google US English with Spanish lessons)", async () => {
+	const f = await mount(() => <TtsSettingRows />, {
+		record: { version: 1, dictation: { language: "es" }, tts: { system: { voice: "Google US English" } } },
+		voices: [...CHROME_ES, { name: "Google US English", lang: "en-US", localService: false }],
+	});
+	const select = f.q("tts-system-voice") as unknown as HTMLSelectElement;
+	const labels = Array.from(select.options).map((o) => o.textContent);
+	assert.ok(labels.includes("Google US English (another language: not used)"), labels.join(" | "));
+	assert.equal(select.value, "Google US English");
+	assert.ok(!labels.includes("Google US English · en-US (online)"), "English voices are not offered for Spanish lessons");
+	await f.pick("tts-system-voice", "Paulina");
+	assert.deepEqual(f.out.puts.at(-1), { provider: "system", system: { voice: "Paulina" }, kokoro: {}, gemini: {} });
+	const gone = Array.from((f.q("tts-system-voice") as unknown as HTMLSelectElement).options).map((o) => o.textContent);
+	assert.ok(!gone.some((l) => /another language/.test(l ?? "")), "choosing a Spanish voice replaces it");
 });
