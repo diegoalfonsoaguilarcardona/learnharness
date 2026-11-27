@@ -40,7 +40,8 @@ Se marca cada tarea al terminarla. Detalle de cada hito en [plan.md](./plan.md).
 - [x] Autoplay del último resumen y corte al activarse el dictado
 - [x] Tests: builder (sin fugas de respuestas), servicio con engine falso, tarjeta/autoplay/corte
 - [x] `npm test`, `typecheck`, `lint` y `build` en verde (suite: 5613/5620; los 3 fallos —`passive-tooltip`, forced-clone y main loader— son preexistentes; la referencia de la API de plugins se regeneró por el evento nuevo)
-- [ ] Comprobación manual del hito
+- [x] Decisión (Diego): el modelo del resumen usa el slot Cheap, sin selector propio. El proyecto original no muestra modelos por rol en Settings ("slots only"); para otro modelo, `agent.models.friendlyAgent` en `settings.json`
+- [x] Comprobación manual del hito (Diego, 2026-11-27: funciona; la voz de macOS no es la más agradable, de ahí el Hito 3)
 
 ## Hito 3 — Voces mejores: Kokoro local y Gemini
 
