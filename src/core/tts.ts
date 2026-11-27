@@ -33,6 +33,15 @@ export const GEMINI_VOICES = [
 	"Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager",
 ] as const;
 
+/**
+ * The language the tutor speaks: the learner's DICTATION language (the one they
+ * work in), never the browser's UI language, which is often English. "multi" and
+ * unknown fall back to `fallback` (the browser's, as a last resort).
+ */
+export function lessonLanguage(dictationLanguage: string | undefined, fallback?: string): string | undefined {
+	return dictationLanguage && dictationLanguage !== "multi" ? dictationLanguage : fallback;
+}
+
 /** A tutor summary is ~40-80 words; this caps what /api/tts will synthesize. */
 export const TTS_MAX_CHARS = 2000;
 

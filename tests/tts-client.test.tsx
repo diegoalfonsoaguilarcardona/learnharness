@@ -193,7 +193,8 @@ describe("tts settings store", () => {
 	it("greets in the learner's language", () => {
 		assert.equal(sampleLine("es-419").lang, "es");
 		assert.match(sampleLine("es").text, /^Hola/);
-		assert.equal(sampleLine("fr-FR").lang, "en", "other languages get the English sample");
+		assert.equal(sampleLine("fr-FR").lang, "fr");
+		assert.equal(sampleLine("ja").lang, "en", "a language without a sample gets the English one");
 		assert.equal(sampleLine(undefined).lang, "en");
 	});
 });
@@ -206,16 +207,16 @@ let dispose: (() => Promise<void>) | undefined;
 afterEach(async () => { await dispose?.(); restore?.(); dispose = undefined; restore = undefined; });
 const settle = () => act(async () => { await new Promise((r) => setImmediate(r)); });
 
-async function mount(element: (source: NotifySource) => React.ReactNode, state: { record: UserSettings; stored?: TutorSummary[]; ttsFails?: boolean; voices?: VoiceLike[] }) {
+async function mount(element: (source: NotifySource) => React.ReactNode, state: { record: UserSettings; stored?: TutorSummary[]; ttsFails?: boolean; voices?: VoiceLike[]; browserLanguage?: string }) {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
-	const out = { puts: [] as unknown[], ttsPosts: [] as { text: string; lang?: string }[], spoken: [] as string[], voicesUsed: [] as (string | null)[] };
+	const out = { puts: [] as unknown[], ttsPosts: [] as { text: string; lang?: string }[], spoken: [] as string[], voicesUsed: [] as (string | null)[], langsUsed: [] as string[] };
 	const handlers: Record<string, (d: string) => void> = {};
 	const source: NotifySource = { close() {}, onOpen() {}, onEvent: (n, cb) => { handlers[n] = cb; } };
 	FakeAudio.all = [];
 	const previous = new Map<string, PropertyDescriptor | undefined>();
 	for (const [key, value] of Object.entries({
 		React, window: dom.window, document: dom.document, CustomEvent: dom.window.CustomEvent, Event: dom.window.Event,
-		navigator: { language: "es-419", userAgent: "", platform: "" }, IS_REACT_ACT_ENVIRONMENT: true,
+		navigator: { language: state.browserLanguage ?? "es-419", userAgent: "", platform: "" }, IS_REACT_ACT_ENVIRONMENT: true,
 		Audio: FakeAudio,
 		fetch: async (url: string, init?: RequestInit) => {
 			if (url === "/api/settings") return Response.json({ settings: state.record });
@@ -240,7 +241,7 @@ async function mount(element: (source: NotifySource) => React.ReactNode, state: 
 	class Utterance { constructor(public text: string) {} lang = ""; voice: unknown = null; onstart: null | (() => void) = null; onend: null | (() => void) = null; onerror: null | (() => void) = null; }
 	for (const [key, value] of Object.entries({
 		SpeechSynthesisUtterance: Utterance,
-		speechSynthesis: { getVoices: () => state.voices ?? [], speak: (u: Utterance) => { out.spoken.push(u.text); out.voicesUsed.push((u.voice as { name?: string } | null)?.name ?? null); }, cancel() {}, pause() {}, resume() {} },
+		speechSynthesis: { getVoices: () => state.voices ?? [], speak: (u: Utterance) => { out.spoken.push(u.text); out.voicesUsed.push((u.voice as { name?: string } | null)?.name ?? null); out.langsUsed.push(u.lang); }, cancel() {}, pause() {}, resume() {} },
 	})) {
 		previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
 		Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -306,7 +307,7 @@ test("the default (system voice) never touches /api/tts", async () => {
 });
 
 test("Settings: choosing a provider saves the section and reveals its rows; Test voice reports a failure", async () => {
-	const f = await mount(() => <TtsSettingRows />, { record: { version: 1 } });
+	const f = await mount(() => <TtsSettingRows />, { record: { version: 1, dictation: { language: "es" } } });
 	assert.equal((f.q("tts-provider") as unknown as HTMLSelectElement).value, "system");
 	assert.equal(f.q("row-tts-kokoro-url"), null);
 	await f.pick("tts-provider", "kokoro");
@@ -437,4 +438,53 @@ test("a saved voice from another language is shown as such, not as a blank selec
 	assert.deepEqual(f.out.puts.at(-1), { provider: "system", system: { voice: "Paulina" }, kokoro: {}, gemini: {} });
 	const gone = Array.from((f.q("tts-system-voice") as unknown as HTMLSelectElement).options).map((o) => o.textContent);
 	assert.ok(!gone.some((l) => /another language/.test(l ?? "")), "choosing a Spanish voice replaces it");
+});
+
+// The owner's real situation: Chrome/macOS in ENGLISH, lessons and dictation in SPANISH.
+const ENGLISH_BROWSER = "en-US";
+
+test("Settings with an English browser and Spanish lessons: the test phrase is Spanish, and each voice you pick is the one that speaks", async () => {
+	const f = await mount(() => <TtsSettingRows />, {
+		record: { version: 1, dictation: { language: "es" } }, voices: [...CHROME_ES, { name: "Samantha", lang: "en-US", localService: true }], browserLanguage: ENGLISH_BROWSER,
+	});
+	assert.ok(!Array.from((f.q("tts-system-voice") as unknown as HTMLSelectElement).options).some((o) => /Samantha/.test(o.textContent ?? "")), "no English voices for Spanish lessons");
+
+	await f.pick("tts-system-voice", "Paulina");
+	await f.click("tts-test");
+	assert.deepEqual(f.out.voicesUsed, ["Paulina"]);
+	assert.equal(f.out.spoken[0], sampleLine("es").text, "the test phrase is in Spanish");
+	assert.equal(f.out.langsUsed[0], "es");
+
+	await f.pick("tts-system-voice", "Mónica");
+	await f.click("tts-test");
+	assert.deepEqual(f.out.voicesUsed, ["Paulina", "Mónica"], "changing the voice changes the voice that speaks");
+
+	await f.pick("tts-system-voice", "");
+	await f.click("tts-test");
+	assert.equal(f.out.voicesUsed[2], "Google español de Estados Unidos", "Automatic = the good Spanish voice, not an English one");
+});
+
+test("the tutor strip with an English browser reads a summary WITHOUT a detected language in Spanish, with the chosen voice", async () => {
+	const noLang = { id: "tv_1", anchorId: "m1", text: "Resumen sin idioma detectado", createdAt: "2026-01-01T00:00:00.000Z" } as TutorSummary;
+	const f = await mount(() => <TutorStrip chatId="chat_1" />, {
+		record: { version: 1, dictation: { language: "es" }, voice: { tutorMode: true }, tts: { system: { voice: "Mónica" } } },
+		stored: [], voices: [...CHROME_ES, { name: "Samantha", lang: "en-US", localService: true }], browserLanguage: ENGLISH_BROWSER,
+	});
+	f.state.stored = [noLang];
+	await f.announce();
+	assert.deepEqual(f.out.voicesUsed, ["Mónica"], "the chosen Spanish voice, not an English one");
+	assert.equal(f.out.langsUsed[0], "es");
+	await f.click("tutor-replay");
+	assert.deepEqual(f.out.voicesUsed, ["Mónica", "Mónica"], "Play uses it too");
+});
+
+test("without a choice, an English browser still reads a language-less Spanish summary with a Spanish voice", async () => {
+	const noLang = { id: "tv_1", anchorId: "m1", text: "Resumen sin idioma detectado", createdAt: "2026-01-01T00:00:00.000Z" } as TutorSummary;
+	const f = await mount(() => <TutorStrip chatId="chat_1" />, {
+		record: { version: 1, dictation: { language: "es" }, voice: { tutorMode: true } },
+		stored: [], voices: [...CHROME_ES, { name: "Samantha", lang: "en-US", localService: true }, { name: "Fred", lang: "en-US", localService: true }], browserLanguage: ENGLISH_BROWSER,
+	});
+	f.state.stored = [noLang];
+	await f.announce();
+	assert.equal(f.out.voicesUsed[0], "Google español de Estados Unidos");
 });

@@ -208,10 +208,10 @@ afterEach(async () => { setDictationActive(false); await dispose?.(); restore?.(
 const summary = (n: number, extra: Partial<TutorSummary> = {}): TutorSummary =>
 	({ id: `tv_${n}`, anchorId: `m${n}`, text: `Resumen ${n}`, lang: "es", createdAt: "2026-01-01T00:00:00.000Z", ...extra });
 
-async function mountStrip(opts: { tutorMode: boolean; stored: TutorSummary[]; chatId?: string }) {
+async function mountStrip(opts: { tutorMode: boolean; stored: TutorSummary[]; chatId?: string; dictationLanguage?: string }) {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
 	const state = {
-		record: { version: 1, voice: { tutorMode: opts.tutorMode } } as UserSettings,
+		record: { version: 1, voice: { tutorMode: opts.tutorMode }, ...(opts.dictationLanguage ? { dictation: { language: opts.dictationLanguage } } : {}) } as UserSettings,
 		stored: [...opts.stored],
 		puts: [] as unknown[],
 		failTutorFetch: false,
@@ -258,7 +258,7 @@ async function mountStrip(opts: { tutorMode: boolean; stored: TutorSummary[]; ch
 	const chatId = opts.chatId ?? "chat_1";
 	await act(async () => { root.render(<ServerEventsProvider connect={() => source}><TutorStrip chatId={chatId} player={player} /></ServerEventsProvider>); });
 	// The store is a window-lifetime singleton: force it to read THIS fixture's record.
-	await act(async () => { notifySettingsSaved("voice"); await new Promise((r) => setImmediate(r)); });
+	await act(async () => { notifySettingsSaved("voice"); notifySettingsSaved("dictation"); await new Promise((r) => setImmediate(r)); });
 	await act(async () => { await new Promise((r) => setImmediate(r)); });
 	const settle = () => act(async () => { await new Promise((r) => setImmediate(r)); });
 	return {
@@ -286,11 +286,11 @@ test("a summary that arrives while open autoplays once, in its own language", as
 	assert.equal(f.player.calls.filter((c) => c.startsWith("speak")).length, 1);
 });
 
-test("falls back to the browser language when the summary has none", async () => {
-	const f = await mountStrip({ tutorMode: true, stored: [] });
+test("a summary without a detected language is read in the LESSON language (dictation), not the browser's", async () => {
+	const f = await mountStrip({ tutorMode: true, stored: [], dictationLanguage: "es" });
 	f.state.stored.push(summary(1, { lang: undefined }));
 	await f.announce();
-	assert.ok(f.player.calls.includes("speak:Resumen 1|en-US"), f.player.calls.join(","));
+	assert.ok(f.player.calls.includes("speak:Resumen 1|es"), f.player.calls.join(","));
 });
 
 test("tutor mode off: nothing autoplays", async () => {

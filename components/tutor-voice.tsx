@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PauseIcon, PlayIcon, RotateCcwIcon, SquareIcon, Volume2Icon } from "lucide-react";
-import type { TutorSummary } from "@/src/core";
+import { lessonLanguage, type TutorSummary } from "@/src/core";
 import { Toggle } from "@/components/settings/controls";
 import { Hint } from "@/components/ui/hint";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import { useDictationActive } from "@/components/dictation-state";
 import { useTutorMode } from "@/components/voice-preference";
+import { useDictationLanguage } from "@/components/dictation-preference";
 import { createSystemTtsPlayer, type TtsPlayer, type TtsStatus } from "@/components/tts/tts-player";
 import { createRemoteTtsPlayer } from "@/components/tts/remote-player";
 import { useTtsSettings } from "@/components/tts-preference";
@@ -22,7 +23,7 @@ import { useTtsSettings } from "@/components/tts-preference";
  *   - Tutor mode off, a chat switch, or unmount silences it.
  * All requests are fail-soft: the strip is optional UI, never an error source.
  */
-export function useTutorVoice(chatId: string, tutorMode: boolean | undefined, player: TtsPlayer, voiceName?: string) {
+export function useTutorVoice(chatId: string, tutorMode: boolean | undefined, player: TtsPlayer, voiceName?: string, fallbackLang?: string) {
 	const [summaries, setSummaries] = useState<TutorSummary[]>([]);
 	const [status, setStatus] = useState<TtsStatus>(player.getStatus());
 	const dictating = useDictationActive();
@@ -32,6 +33,9 @@ export function useTutorVoice(chatId: string, tutorMode: boolean | undefined, pl
 	modeRef.current = tutorMode;
 	const voiceRef = useRef(voiceName);
 	voiceRef.current = voiceName;
+	/** A summary without a detected language is read in the LESSON language, never the browser's. */
+	const langRef = useRef(fallbackLang);
+	langRef.current = fallbackLang;
 	const dictatingRef = useRef(dictating);
 	dictatingRef.current = dictating;
 	const request = useRef(0);
@@ -55,7 +59,7 @@ export function useTutorVoice(chatId: string, tutorMode: boolean | undefined, pl
 			for (const s of fresh) seen.current.add(s.id);
 			const newest = fresh.at(-1);
 			if (newest && modeRef.current === true && !dictatingRef.current) {
-				player.speak(newest.text, { lang: newest.lang ?? (typeof navigator === "undefined" ? undefined : navigator.language), voiceName: voiceRef.current });
+				player.speak(newest.text, { lang: newest.lang ?? langRef.current, voiceName: voiceRef.current });
 			}
 		} catch {
 			/* optional UI: stay quiet */
@@ -82,7 +86,7 @@ export function useTutorVoice(chatId: string, tutorMode: boolean | undefined, pl
 		status,
 		supported: player.isSupported(),
 		/** Replay the latest summary from the start. */
-		play: () => { if (latest) player.speak(latest.text, { lang: latest.lang ?? (typeof navigator === "undefined" ? undefined : navigator.language), voiceName: voiceRef.current }); },
+		play: () => { if (latest) player.speak(latest.text, { lang: latest.lang ?? langRef.current, voiceName: voiceRef.current }); },
 		pause: () => player.pause(),
 		resume: () => player.resume(),
 		stop: () => player.stop(),
@@ -105,7 +109,8 @@ export function TutorStrip({ chatId, player }: { chatId: string; player?: TtsPla
 	);
 	const { tutorMode: savedMode, pending, saving, error, setTutorMode } = useTutorMode();
 	const tutorMode = saving && pending !== undefined ? pending : savedMode;
-	const voice = useTutorVoice(chatId, tutorMode, chosen, tts?.system.voice || undefined);
+	const { language: dictationLanguage } = useDictationLanguage();
+	const voice = useTutorVoice(chatId, tutorMode, chosen, tts?.system.voice || undefined, lessonLanguage(dictationLanguage, typeof navigator === "undefined" ? undefined : navigator.language));
 	if (tutorMode === undefined) return null; // settings not known yet: no flash of a wrong state
 
 	const on = tutorMode === true;

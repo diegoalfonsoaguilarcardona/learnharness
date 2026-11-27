@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FACTORY_SETTINGS, GEMINI_VOICES, TTS_PROVIDERS, isTtsProvider, type TtsProvider } from "@/src/core";
+import { FACTORY_SETTINGS, GEMINI_VOICES, TTS_PROVIDERS, isTtsProvider, lessonLanguage, type TtsProvider } from "@/src/core";
 import { CommitInput, SettingsRow, ThinSelect } from "@/components/settings/controls";
 import { Button } from "@/components/ui/button";
 import { useTtsSettings, ttsSection, type EffectiveTts } from "@/components/tts-preference";
@@ -15,12 +15,17 @@ const PROVIDER_LABELS: Record<TtsProvider, string> = {
 	gemini: "Gemini (cloud)",
 };
 
-/** A short phrase in the learner's language, to hear the chosen voice. */
+/** A short phrase in the lesson language, to hear the chosen voice. */
 export function sampleLine(language: string | undefined): { text: string; lang: string } {
 	const base = (language ?? "en").toLowerCase().split("-")[0]!;
-	return base === "es"
-		? { text: "Hola, soy tu tutor. Así sueno cuando te resumo cada ronda de la lección.", lang: "es" }
-		: { text: "Hi, I'm your tutor. This is how I sound when I summarize each round of the lesson.", lang: "en" };
+	const lines: Record<string, string> = {
+		es: "Hola, soy tu tutor. Así sueno cuando te resumo cada ronda de la lección.",
+		pt: "Olá, sou o seu tutor. É assim que eu soo quando resumo cada rodada da lição.",
+		fr: "Bonjour, je suis votre tuteur. Voilà comment je sonne quand je résume chaque tour de la leçon.",
+		it: "Ciao, sono il tuo tutor. Ecco come suono quando riassumo ogni turno della lezione.",
+		de: "Hallo, ich bin dein Tutor. So klinge ich, wenn ich jede Runde der Lektion zusammenfasse.",
+	};
+	return lines[base] ? { text: lines[base]!, lang: base } : { text: "Hi, I'm your tutor. This is how I sound when I summarize each round of the lesson.", lang: "en" };
 }
 
 /** The voices this browser can speak with, kept fresh (Chrome loads them late). */
@@ -52,7 +57,8 @@ export function TtsSettingRows() {
 	const installed = useSystemVoices();
 	/** The language the tutor speaks is the one the learner works in: their dictation
 	 *  language, not the browser's UI language (which may be English). */
-	const { language: lessonLanguage } = useDictationLanguage();
+	const { language: dictationLanguage } = useDictationLanguage();
+	const lessonLang = lessonLanguage(dictationLanguage, typeof navigator === "undefined" ? undefined : navigator.language);
 	/** The outcome of the last "Test voice": which voice actually spoke, or why not. */
 	const [testNote, setTestNote] = useState<string | null>(null);
 	const player = useMemo(
@@ -72,7 +78,7 @@ export function TtsSettingRows() {
 	const commit = (patch: Parameters<typeof ttsSection>[1]) => save(ttsSection(settings as EffectiveTts, patch, FACTORY_SETTINGS.tts));
 	const test = () => {
 		setTestNote(null);
-		const sample = sampleLine(typeof navigator === "undefined" ? undefined : navigator.language);
+		const sample = sampleLine(lessonLang);
 		// "System voice" speaks directly; a remote provider goes through the same path as the tutor.
 		(settings.provider === "system" ? system : player).speak(sample.text, { lang: sample.lang, voiceName: settings.system.voice || undefined });
 	};
@@ -111,15 +117,15 @@ export function TtsSettingRows() {
 				</ThinSelect>
 			</SettingsRow>
 		</>}
-		<SettingsRow label="System voice" hint={settings.provider === "system" ? `Voices for ${(lessonLanguage ?? "your language").split("-")[0]} (your dictation language)` : "Also used if the chosen voice fails"} testid="row-tts-system-voice">
+		<SettingsRow label="System voice" hint={settings.provider === "system" ? `Voices for ${(lessonLang ?? "your language").split("-")[0]} (your dictation language)` : "Also used if the chosen voice fails"} testid="row-tts-system-voice">
 			<ThinSelect value={settings.system.voice} ariaLabel="System voice" testid="tts-system-voice" disabled={disabled}
 				onChange={(next) => { void commit({ system: { voice: next } }); }}>
 				<option value="">Automatic</option>
-				{voicesForLanguage(installed, lessonLanguage ?? (typeof navigator === "undefined" ? undefined : navigator.language)).map((v) => (
+				{voicesForLanguage(installed, lessonLang).map((v) => (
 					<option key={`${v.name}|${v.lang}`} value={v.name}>{v.name} · {v.lang}{v.localService === false ? " (online)" : ""}</option>
 				))}
 				{/* A saved voice the list does not show: say why, instead of a blank select. */}
-				{settings.system.voice && !voicesForLanguage(installed, lessonLanguage ?? (typeof navigator === "undefined" ? undefined : navigator.language)).some((v) => v.name === settings.system.voice) && (
+				{settings.system.voice && !voicesForLanguage(installed, lessonLang).some((v) => v.name === settings.system.voice) && (
 					<option value={settings.system.voice}>
 						{settings.system.voice} ({installed.some((v) => v.name === settings.system.voice) ? "another language: not used" : "not installed"})
 					</option>
