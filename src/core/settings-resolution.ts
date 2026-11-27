@@ -77,6 +77,7 @@ export interface EffectiveSettings {
 	dictation: Required<DictationSettings>;
 	dictationProvider: (typeof FACTORY_SETTINGS)["dictationProvider"];
 	voice: Required<VoiceSettings>;
+	tts: (typeof FACTORY_SETTINGS)["tts"];
 	agent: {
 		workerRequestConcurrency: number;
 		models: Record<BackgroundModelRole, EffectiveModelSpec | undefined>;
@@ -205,6 +206,17 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 			language: record?.dictation?.language ?? FACTORY_SETTINGS.dictation.language,
 		},
 		voice: { tutorMode: record?.voice?.tutorMode ?? FACTORY_SETTINGS.voice.tutorMode },
+		tts: {
+			provider: record?.tts?.provider ?? FACTORY_SETTINGS.tts.provider,
+			kokoro: {
+				url: record?.tts?.kokoro?.url ?? FACTORY_SETTINGS.tts.kokoro.url,
+				voice: record?.tts?.kokoro?.voice ?? FACTORY_SETTINGS.tts.kokoro.voice,
+			},
+			gemini: {
+				model: record?.tts?.gemini?.model ?? FACTORY_SETTINGS.tts.gemini.model,
+				voice: record?.tts?.gemini?.voice ?? FACTORY_SETTINGS.tts.gemini.voice,
+			},
+		},
 		dictationProvider: {
 			provider: record?.dictationProvider?.provider ?? FACTORY_SETTINGS.dictationProvider.provider,
 			oratio: {

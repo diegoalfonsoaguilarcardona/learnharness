@@ -25,6 +25,16 @@ describe("Oratio pure helpers", () => {
 			assert.equal(normalizeOratioUrl(bad), null, String(bad));
 		}
 	});
+	it("a scheme-less LOCAL URL defaults to http, a hosted one to https", () => {
+		assert.equal(normalizeOratioUrl("127.0.0.1:2022", "http"), "http://127.0.0.1:2022");
+		assert.equal(normalizeOratioUrl("127.0.0.1:2022"), "https://127.0.0.1:2022");
+		assert.equal(normalizeOratioUrl("https://x.dev", "http"), "https://x.dev", "an explicit scheme always wins");
+		const stored = sanitizeUserSettings({ version: 1, dictationProvider: { oratio: { localUrl: "127.0.0.1:2022", serverUrl: "o.example.com" } } });
+		assert.deepEqual(resolveSettings(stored).dictationProvider.oratio, { mode: "server", serverUrl: "https://o.example.com", localUrl: "http://127.0.0.1:2022" });
+		assert.deepEqual(parseDictationProviderSettingsBody({ oratio: { localUrl: "localhost:2022", serverUrl: "o.example.com" } }), {
+			ok: true, settings: { oratio: { serverUrl: "https://o.example.com", localUrl: "http://localhost:2022" } },
+		});
+	});
 	it("maps dictation languages to whisper codes", () => {
 		assert.equal(whisperLanguage("multi"), "auto");
 		assert.equal(whisperLanguage("es-419"), "es");

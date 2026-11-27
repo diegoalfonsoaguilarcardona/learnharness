@@ -1,0 +1,100 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { FACTORY_SETTINGS, GEMINI_VOICES, TTS_PROVIDERS, isTtsProvider, type TtsProvider } from "@/src/core";
+import { CommitInput, SettingsRow, ThinSelect } from "@/components/settings/controls";
+import { Button } from "@/components/ui/button";
+import { useTtsSettings, ttsSection, type EffectiveTts } from "@/components/tts-preference";
+import { createSystemTtsPlayer } from "@/components/tts/tts-player";
+import { createRemoteTtsPlayer } from "@/components/tts/remote-player";
+
+const PROVIDER_LABELS: Record<TtsProvider, string> = {
+	system: "System voice",
+	kokoro: "Kokoro (local)",
+	gemini: "Gemini (cloud)",
+};
+
+/** A short phrase in the learner's language, to hear the chosen voice. */
+export function sampleLine(language: string | undefined): { text: string; lang: string } {
+	const base = (language ?? "en").toLowerCase().split("-")[0]!;
+	return base === "es"
+		? { text: "Hola, soy tu tutor. Así sueno cuando te resumo cada ronda de la lección.", lang: "es" }
+		: { text: "Hi, I'm your tutor. This is how I sound when I summarize each round of the lesson.", lang: "en" };
+}
+
+/** Rows for Settings → Providers → Tutor voice. */
+export function TtsSettingRows() {
+	const { settings, saving, error, load, save } = useTtsSettings();
+	useEffect(() => { void load(); }, [load]);
+	const system = useMemo(() => createSystemTtsPlayer(), []);
+	/** The outcome of the last "Test voice": which voice actually spoke, or why not. */
+	const [testNote, setTestNote] = useState<string | null>(null);
+	const player = useMemo(
+		() => createRemoteTtsPlayer({ fallback: system, onFallback: (message) => setTestNote(message ? `Could not use it (${message}); played with the system voice.` : null) }),
+		[system],
+	);
+	const playerRef = useRef(player);
+	playerRef.current = player;
+	useEffect(() => () => { playerRef.current.stop(); system.stop(); }, [system]);
+
+	if (!settings) {
+		return <SettingsRow label="Provider" testid="row-tts-provider" dimmed>
+			<span className="text-xs text-muted-foreground">{error ?? "…"}</span>
+		</SettingsRow>;
+	}
+	const disabled = saving;
+	const commit = (patch: Parameters<typeof ttsSection>[1]) => save(ttsSection(settings as EffectiveTts, patch, FACTORY_SETTINGS.tts));
+	const test = () => {
+		setTestNote(null);
+		const sample = sampleLine(typeof navigator === "undefined" ? undefined : navigator.language);
+		// "System voice" speaks directly; a remote provider goes through the same path as the tutor.
+		(settings.provider === "system" ? system : player).speak(sample.text, { lang: sample.lang });
+	};
+
+	return <>
+		<SettingsRow label="Provider" testid="row-tts-provider">
+			<ThinSelect
+				value={settings.provider}
+				ariaLabel="Tutor voice provider"
+				testid="tts-provider"
+				disabled={disabled}
+				onChange={(next) => { if (isTtsProvider(next)) void commit({ provider: next }); }}
+			>
+				{TTS_PROVIDERS.map((id) => <option key={id} value={id}>{PROVIDER_LABELS[id]}</option>)}
+			</ThinSelect>
+		</SettingsRow>
+		{settings.provider === "kokoro" && <>
+			<SettingsRow label="Kokoro URL" testid="row-tts-kokoro-url">
+				<CommitInput value={settings.kokoro.url} ariaLabel="Kokoro server URL" testid="tts-kokoro-url" disabled={disabled}
+					placeholder={FACTORY_SETTINGS.tts.kokoro.url} onCommit={(next) => commit({ kokoro: { url: next || FACTORY_SETTINGS.tts.kokoro.url } })} />
+			</SettingsRow>
+			<SettingsRow label="Kokoro voice" hint="Empty picks one by the summary's language" testid="row-tts-kokoro-voice">
+				<CommitInput value={settings.kokoro.voice} ariaLabel="Kokoro voice" testid="tts-kokoro-voice" disabled={disabled}
+					placeholder="automatic" onCommit={(next) => commit({ kokoro: { voice: next } })} />
+			</SettingsRow>
+		</>}
+		{settings.provider === "gemini" && <>
+			<SettingsRow label="Gemini model" testid="row-tts-gemini-model">
+				<CommitInput value={settings.gemini.model} ariaLabel="Gemini TTS model" testid="tts-gemini-model" disabled={disabled}
+					placeholder={FACTORY_SETTINGS.tts.gemini.model} onCommit={(next) => commit({ gemini: { model: next || FACTORY_SETTINGS.tts.gemini.model } })} />
+			</SettingsRow>
+			<SettingsRow label="Gemini voice" testid="row-tts-gemini-voice">
+				<ThinSelect value={settings.gemini.voice} ariaLabel="Gemini voice" testid="tts-gemini-voice" disabled={disabled}
+					onChange={(next) => { void commit({ gemini: { voice: next } }); }}>
+					{[...new Set<string>([settings.gemini.voice, ...GEMINI_VOICES])].map((name) => <option key={name} value={name}>{name}</option>)}
+				</ThinSelect>
+			</SettingsRow>
+		</>}
+		<SettingsRow label="Hear it" testid="row-tts-test">
+			<Button type="button" variant="ghost" data-testid="tts-test" onClick={test}>Test voice</Button>
+		</SettingsRow>
+		{settings.provider === "kokoro" && <p data-testid="tts-hint" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">
+			Run a Kokoro-FastAPI server, for example <code className="font-mono">docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu</code>. It speaks English, Spanish, French, Italian, Portuguese, Hindi, Japanese and Chinese; other languages use the system voice.
+		</p>}
+		{settings.provider === "gemini" && <p data-testid="tts-hint" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">
+			Uses your Google (Gemini) API key: add it above under Providers. Each summary costs a small fraction of a cent.
+		</p>}
+		{testNote && <p data-testid="tts-test-note" className="px-1 text-[11px] text-muted-foreground">{testNote}</p>}
+		{error && <p role="alert" data-testid="tts-error" className="px-1 text-[11px] text-destructive">{error}</p>}
+	</>;
+}

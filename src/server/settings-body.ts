@@ -24,6 +24,7 @@ import type {
 	GeneralSettings,
 	DictationProviderSettings,
 	DictationSettings,
+	TtsSettings,
 	VoiceSettings,
 	GraphSettings,
 	ModelsSettings,
@@ -33,6 +34,7 @@ import type {
 import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, EXTRACTION_CHUNK_TOKENS_FLOOR, isTranscriptMaxWidth, MODEL_SLOTS, TRANSCRIPT_WIDTH_MAX_REM, TRANSCRIPT_WIDTH_MIN_REM } from "../core/settings.ts";
 import { WRITABLE_TOOL_KEYS } from "../core/pending.ts";
 import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
+import { GEMINI_MODEL_PATTERN, GEMINI_VOICE_PATTERN, KOKORO_VOICE_PATTERN, TTS_PROVIDERS, isTtsProvider } from "../core/tts.ts";
 import { isDictationLanguage, isDictationProvider, isOratioMode, normalizeOratioUrl } from "../core/dictation.ts";
 import { parseFileAccessSettings } from "../core/file-access.ts";
 
@@ -494,7 +496,7 @@ export function parseDictationProviderSettingsBody(body: unknown): SettingsBodyR
 			if (value === undefined) continue;
 			if (typeof value !== "string") return { ok: false, error: `oratio.${field} must be a string` };
 			if (!value.trim()) continue; // cleared → falls back to the default
-			const url = normalizeOratioUrl(value);
+			const url = normalizeOratioUrl(value, field === "localUrl" ? "http" : "https");
 			if (!url) return { ok: false, error: `oratio.${field} must be an http(s) URL` };
 			oratio[field] = url;
 		}
@@ -510,6 +512,60 @@ export function parseVoiceSettingsBody(body: unknown): SettingsBodyResult<VoiceS
 	if (raw.tutorMode === undefined) return { ok: true, settings: {} };
 	if (typeof raw.tutorMode !== "boolean") return { ok: false, error: "tutorMode must be true or false" };
 	return { ok: true, settings: { tutorMode: raw.tutorMode } };
+}
+
+/** tts: { provider?, kokoro?: { url?, voice? }, gemini?: { model?, voice? } }.
+ *  Strict on write: empty strings mean "unset"; anything malformed is a 400. */
+export function parseTtsSettingsBody(body: unknown): SettingsBodyResult<TtsSettings> {
+	const raw = asRecord(body);
+	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	const settings: TtsSettings = {};
+	if (raw.provider !== undefined) {
+		if (!isTtsProvider(raw.provider)) return { ok: false, error: `provider must be one of: ${TTS_PROVIDERS.join(", ")}` };
+		settings.provider = raw.provider;
+	}
+	if (raw.kokoro !== undefined) {
+		const k = asRecord(raw.kokoro);
+		if (!k) return { ok: false, error: "kokoro must be an object" };
+		const kokoro: NonNullable<TtsSettings["kokoro"]> = {};
+		if (k.url !== undefined) {
+			if (typeof k.url !== "string") return { ok: false, error: "kokoro.url must be a string" };
+			if (k.url.trim()) {
+				const url = normalizeOratioUrl(k.url, "http");
+				if (!url) return { ok: false, error: "kokoro.url must be an http(s) URL" };
+				kokoro.url = url;
+			}
+		}
+		if (k.voice !== undefined) {
+			if (typeof k.voice !== "string") return { ok: false, error: "kokoro.voice must be a string" };
+			if (k.voice.trim()) {
+				if (!KOKORO_VOICE_PATTERN.test(k.voice.trim())) return { ok: false, error: "kokoro.voice has invalid characters" };
+				kokoro.voice = k.voice.trim();
+			}
+		}
+		if (Object.keys(kokoro).length) settings.kokoro = kokoro;
+	}
+	if (raw.gemini !== undefined) {
+		const g = asRecord(raw.gemini);
+		if (!g) return { ok: false, error: "gemini must be an object" };
+		const gemini: NonNullable<TtsSettings["gemini"]> = {};
+		if (g.model !== undefined) {
+			if (typeof g.model !== "string") return { ok: false, error: "gemini.model must be a string" };
+			if (g.model.trim()) {
+				if (!GEMINI_MODEL_PATTERN.test(g.model.trim())) return { ok: false, error: "gemini.model has invalid characters" };
+				gemini.model = g.model.trim();
+			}
+		}
+		if (g.voice !== undefined) {
+			if (typeof g.voice !== "string") return { ok: false, error: "gemini.voice must be a string" };
+			if (g.voice.trim()) {
+				if (!GEMINI_VOICE_PATTERN.test(g.voice.trim())) return { ok: false, error: "gemini.voice has invalid characters" };
+				gemini.voice = g.voice.trim();
+			}
+		}
+		if (Object.keys(gemini).length) settings.gemini = gemini;
+	}
+	return { ok: true, settings };
 }
 
 /** The custom endpoint's per-model pins (PATCH /api/custom-provider): the
@@ -564,6 +620,7 @@ export const SETTINGS_SECTIONS = {
 	dictation: parseDictationSettingsBody,
 	dictationProvider: parseDictationProviderSettingsBody,
 	voice: parseVoiceSettingsBody,
+	tts: parseTtsSettingsBody,
 	claudeCode: parseClaudeCodeSettingsBody,
 } as const;
 

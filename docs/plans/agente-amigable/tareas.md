@@ -47,13 +47,13 @@ Se marca cada tarea al terminarla. Detalle de cada hito en [plan.md](./plan.md).
 
 **Comprobación:** en Settings → Voz elijo Kokoro o Gemini, pulso "Probar voz" y suena; el siguiente resumen usa esa voz; si falla, cae a la voz del sistema con aviso.
 
-- [ ] Verificar modelo TTS vigente de Gemini y su precio
-- [ ] Ruta `app/api/tts/route.ts` con adaptador Kokoro (`/v1/audio/speech`)
-- [ ] Adaptador Gemini (PCM a WAV) y clave de API (reusar la de Google si ya existe)
-- [ ] `TtsPlayer` remoto (fetch + `Audio`)
-- [ ] Selector de voz y botón "Probar voz" en Settings
-- [ ] Fallback a la voz del sistema con aviso
-- [ ] Tests de la ruta con fetch falso
-- [ ] Docs: cómo levantar Kokoro local
-- [ ] `npm test`, `typecheck`, `lint` y `build` en verde
-- [ ] Comprobación manual del hito
+- [x] Verificar modelo TTS vigente de Gemini y su precio (docs oficiales, 2026-11-27: `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts`; el precio sube el 2027-01-01)
+- [x] Ruta `app/api/tts/route.ts` con adaptador Kokoro (`/v1/audio/speech`)
+- [x] Adaptador Gemini (PCM a WAV) y clave de API (reusar la de Google si ya existe)
+- [x] `TtsPlayer` remoto (fetch + `Audio`)
+- [x] Settings → Providers → Tutor voice: proveedor, URL/voz de Kokoro, modelo/voz de Gemini (defecto Sulafat, decisión de Diego) y botón "Test voice"
+- [x] Fallback a la voz del sistema con aviso
+- [x] Tests de la ruta con fetch falso
+- [x] Docs: cómo levantar Kokoro local
+- [x] `npm test`, `typecheck`, `lint` y `build` en verde (suite: 5651 tests; los 3 fallos preexistentes de siempre; los tests de SDK/plugins pasan con `--test-concurrency=1`)
+- [ ] Comprobación manual del hito. Pendiente de Diego: probar Kokoro con un servidor real y Gemini con una clave real (la petición a Gemini solo se probó con respuestas simuladas; si la API rechaza `voiceConfig.voice`, el código reintenta con el formato antiguo)

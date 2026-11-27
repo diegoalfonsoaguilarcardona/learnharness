@@ -39,6 +39,10 @@ import {
 	DEFAULT_ORATIO_LOCAL_URL, DEFAULT_ORATIO_SERVER_URL, isDictationLanguage, isDictationProvider, isOratioMode, normalizeOratioUrl,
 	type DictationLanguage, type DictationProvider, type OratioMode,
 } from "./dictation.ts";
+import {
+	DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_VOICE, DEFAULT_KOKORO_URL, GEMINI_MODEL_PATTERN, GEMINI_VOICE_PATTERN,
+	KOKORO_VOICE_PATTERN, isTtsProvider, type TtsProvider,
+} from "./tts.ts";
 import { parseFileAccessSettings, type FileAccessSettings } from "./file-access.ts";
 import { COLOR_OVERRIDE_KEYS, isThemeId, type AppearanceColorOverrides } from "./themes.ts";
 
@@ -360,6 +364,23 @@ export interface VoiceSettings {
 	tutorMode?: boolean;
 }
 
+/** Which voice reads the tutor's summaries, and how to reach it. Its own section
+ *  (replace-whole PUTs: tutor mode lives in `voice` and must not erase this). API
+ *  keys are never here — Gemini uses the Google provider key. */
+export interface TtsSettings {
+	provider?: TtsProvider;
+	kokoro?: {
+		/** Kokoro-FastAPI base URL. */
+		url?: string;
+		/** A specific voice id; absent = automatic by the summary's language. */
+		voice?: string;
+	};
+	gemini?: {
+		model?: string;
+		voice?: string;
+	};
+}
+
 /** Which speech-to-text engine dictation uses, and Oratio's connection. Its own
  *  section (not part of `dictation`) because section PUTs replace-whole: the
  *  language picker must never erase the provider, nor the reverse. The Oratio
@@ -551,6 +572,7 @@ export interface UserSettings {
 	dictation?: DictationSettings;
 	dictationProvider?: DictationProviderSettings;
 	voice?: VoiceSettings;
+	tts?: TtsSettings;
 	/** Explicit app-wide opt-in; absent/invalid is off, including older records. */
 	claudeCode?: { enabled?: boolean };
 	agent?: AgentSettings;
@@ -579,6 +601,11 @@ export interface FactorySettings {
 		oratio: { mode: OratioMode; serverUrl: string; localUrl: string };
 	};
 	voice: Required<VoiceSettings>;
+	tts: {
+		provider: TtsProvider;
+		kokoro: { url: string; voice: string };
+		gemini: { model: string; voice: string };
+	};
 	appearance: {
 		theme: string;
 		background: string | null;
@@ -611,6 +638,11 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		oratio: { mode: "server", serverUrl: DEFAULT_ORATIO_SERVER_URL, localUrl: DEFAULT_ORATIO_LOCAL_URL },
 	},
 	voice: { tutorMode: false },
+	tts: {
+		provider: "system",
+		kokoro: { url: DEFAULT_KOKORO_URL, voice: "" },
+		gemini: { model: DEFAULT_GEMINI_MODEL, voice: DEFAULT_GEMINI_VOICE },
+	},
 	appearance: {
 		theme: "default",
 		background: null, // null = the active theme's background
@@ -943,9 +975,32 @@ function sanitizeDictationProvider(raw: unknown): DictationProviderSettings {
 		if (isOratioMode(fields.mode)) oratio.mode = fields.mode;
 		const serverUrl = normalizeOratioUrl(fields.serverUrl);
 		if (serverUrl) oratio.serverUrl = serverUrl;
-		const localUrl = normalizeOratioUrl(fields.localUrl);
+		const localUrl = normalizeOratioUrl(fields.localUrl, "http"); // local servers: http by default
 		if (localUrl) oratio.localUrl = localUrl;
 		if (Object.keys(oratio).length) out.oratio = oratio;
+	}
+	return out;
+}
+
+/** Invalid pieces drop (the stored-delta discipline). */
+function sanitizeTts(raw: unknown): TtsSettings {
+	if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+	const r = raw as Record<string, unknown>;
+	const out: TtsSettings = {};
+	if (isTtsProvider(r.provider)) out.provider = r.provider;
+	const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+	if (isObj(r.kokoro)) {
+		const kokoro: NonNullable<TtsSettings["kokoro"]> = {};
+		const url = normalizeOratioUrl(r.kokoro.url, "http");
+		if (url) kokoro.url = url;
+		if (typeof r.kokoro.voice === "string" && KOKORO_VOICE_PATTERN.test(r.kokoro.voice)) kokoro.voice = r.kokoro.voice;
+		if (Object.keys(kokoro).length) out.kokoro = kokoro;
+	}
+	if (isObj(r.gemini)) {
+		const gemini: NonNullable<TtsSettings["gemini"]> = {};
+		if (typeof r.gemini.model === "string" && GEMINI_MODEL_PATTERN.test(r.gemini.model)) gemini.model = r.gemini.model;
+		if (typeof r.gemini.voice === "string" && GEMINI_VOICE_PATTERN.test(r.gemini.voice)) gemini.voice = r.gemini.voice;
+		if (Object.keys(gemini).length) out.gemini = gemini;
 	}
 	return out;
 }
@@ -975,6 +1030,7 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 	if (r.dictationProvider !== undefined) {
 		out.dictationProvider = sanitizeDictationProvider(r.dictationProvider);
 	}
+	if (r.tts !== undefined) out.tts = sanitizeTts(r.tts);
 	if (r.voice !== undefined) {
 		const raw = r.voice;
 		out.voice = raw !== null && typeof raw === "object" && !Array.isArray(raw) &&

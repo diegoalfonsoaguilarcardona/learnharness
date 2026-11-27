@@ -57,6 +57,15 @@ Switch on **Tutor mode** in the strip above the message box. After each round, a
 - It costs one extra, short model call per round, which is why it is off by default. It uses your **Cheap** model slot (there is a `friendlyAgent` role for a per-role override).
 - If no Cheap model is configured, or the call fails, the round simply has no spoken summary; nothing else is affected.
 
+### Better voices
+
+The system voices are the default. Under **Settings → Providers → Tutor voice** you can pick a nicer one, and **Test voice** plays a sample in your language so you can hear it before relying on it:
+
+- **Kokoro (local, free, offline):** run a [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) server, for example `docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu` (check its README for the current image and for GPU/Apple-silicon options). The URL defaults to `http://127.0.0.1:8880`. Leave **Kokoro voice** empty to pick one automatically from the summary's language (English, Spanish, French, Italian, Portuguese, Hindi, Japanese and Chinese; any other language uses the system voice).
+- **Gemini (cloud):** uses your **Google (Gemini) API key**, the same one you add under Providers for Google models. Pick one of the 30 voices (default *Sulafat*, "warm"); the model defaults to `gemini-3.8-flash-tts` and is editable because Google renames these often. The audio language is detected from the text. A summary costs a small fraction of a cent; check Google's current pricing (it is due to change on 1 January 2027) and free-tier limits.
+
+Everything goes through the LearnHarness server, so the Google key never reaches the browser. If the chosen voice can't be used (server down, missing key, unsupported language, the browser blocks autoplay), that summary is read with the system voice and the strip says why, so you always hear something.
+
 ## Use local files in a session
 
 In the desktop app, use the paperclip's **Files** or **Folder** choice, or drag files/folders into the content area, to insert their local paths. Files supports any file type and multiple selections; Folder attaches one directory path, including an empty folder, without expanding or reading its contents. Newly picked or dropped known folders get a trailing directory separator so their Folder icon survives saved messages and reloads; files stay unchanged. Older unmarked paths are not retrospectively classified. The agent can then locate/read supported content on the machine running LearnHarness under the existing file-access guards; attaching a path does not grant permissions. This is **not an upload**: originals stay where they are. Ordinary browsers cannot expose these local paths through the picker or drag-and-drop; you can paste a full path instead.

@@ -125,15 +125,16 @@ export const ORATIO_KEYLESS = "Dictation needs an Oratio token or server URL";
 export const ORATIO_CHUNK_MS = 8 * 60_000;
 
 /**
- * Normalize a user-typed Oratio base URL: trim, add `https://` when no scheme
- * (the Mac app does the same), accept only http(s), drop query/hash and any
+ * Normalize a user-typed base URL: trim, add a scheme when none (`https` by
+ * default, as the Mac app does for hosted servers; pass "http" for LOCAL servers,
+ * which almost never speak TLS), accept only http(s), drop query/hash and any
  * trailing slash. Returns null for anything unusable.
  */
-export function normalizeOratioUrl(raw: unknown): string | null {
+export function normalizeOratioUrl(raw: unknown, defaultScheme: "http" | "https" = "https"): string | null {
 	if (typeof raw !== "string") return null;
 	const trimmed = raw.trim();
 	if (!trimmed) return null;
-	const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+	const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `${defaultScheme}://${trimmed}`;
 	let url: URL;
 	try {
 		url = new URL(withScheme);

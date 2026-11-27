@@ -9,6 +9,8 @@ import { useServerEvent, useServerResync } from "@/components/server-events";
 import { useDictationActive } from "@/components/dictation-state";
 import { useTutorMode } from "@/components/voice-preference";
 import { createSystemTtsPlayer, type TtsPlayer, type TtsStatus } from "@/components/tts/tts-player";
+import { createRemoteTtsPlayer } from "@/components/tts/remote-player";
+import { useTtsSettings } from "@/components/tts-preference";
 
 /**
  * Tutor voice, client side. With tutor mode on, the server stores a short
@@ -88,10 +90,20 @@ export function useTutorVoice(chatId: string, tutorMode: boolean | undefined, pl
 /** The tutor strip above the composer: the mode switch and, when on, the latest
  *  spoken summary with play / pause / replay / stop. */
 export function TutorStrip({ chatId, player }: { chatId: string; player?: TtsPlayer }) {
-	const system = useMemo(() => player ?? createSystemTtsPlayer(), [player]);
+	const system = useMemo(() => createSystemTtsPlayer(), []);
+	const { settings: tts } = useTtsSettings();
+	const provider = tts?.provider ?? "system";
+	/** Why the last summary used the system voice instead of the chosen provider. */
+	const [fallbackNote, setFallbackNote] = useState<string | null>(null);
+	useEffect(() => { setFallbackNote(null); }, [provider]);
+	// A remote provider wraps the system voice, which is its fallback and its floor.
+	const chosen = useMemo(
+		() => player ?? (provider === "system" ? system : createRemoteTtsPlayer({ fallback: system, onFallback: setFallbackNote })),
+		[player, provider, system],
+	);
 	const { tutorMode: savedMode, pending, saving, error, setTutorMode } = useTutorMode();
 	const tutorMode = saving && pending !== undefined ? pending : savedMode;
-	const voice = useTutorVoice(chatId, tutorMode, system);
+	const voice = useTutorVoice(chatId, tutorMode, chosen);
 	if (tutorMode === undefined) return null; // settings not known yet: no flash of a wrong state
 
 	const on = tutorMode === true;
@@ -108,6 +120,7 @@ export function TutorStrip({ chatId, player }: { chatId: string; player?: TtsPla
 					: <p className="text-muted-foreground">{on ? "Tutor mode is on — a spoken summary will appear after the next round." : "Tutor mode: hear a short spoken summary of each round."}</p>}
 				{error && <p role="alert" data-testid="tutor-error" className="mt-1 text-destructive">{error}</p>}
 				{on && !voice.supported && <p className="mt-1 text-muted-foreground">This environment has no speech voices; summaries stay text-only.</p>}
+				{on && fallbackNote && <p data-testid="tutor-fallback" className="mt-1 text-muted-foreground">Using the system voice instead: {fallbackNote}</p>}
 			</div>
 			{on && voice.latest && voice.supported && <div className="flex shrink-0 items-center gap-0.5">
 				{speaking || paused

@@ -45,6 +45,7 @@ import { notifySettingsSaved } from "@/components/settings-signal";
 import { DictationLanguageSetting } from "@/components/dictation-language";
 import { DictationProviderHint, DictationProviderSettingRows, dictationKeyId } from "@/components/dictation-provider-setting";
 import { useDictationProvider } from "@/components/dictation-provider-preference";
+import { TtsSettingRows } from "@/components/tts-setting";
 
 /** One pi-ai provider with plain API-key auth (the Platform seam —
  *  derived from pi-ai's own env-key table; no drift possible). */
@@ -613,6 +614,10 @@ export function KeysSection({
 					<DictationProviderHint settings={dictationProvider.settings} />
 				</>}
 			</SettingsGroup>)}
+
+			<SettingsGroup label="Tutor voice" testid="group-tutor-voice">
+				<TtsSettingRows />
+			</SettingsGroup>
 
 		</div>
 	);
