@@ -10,7 +10,7 @@
 #   ~/pruebas/learnharness-datos-copia   (con data/ y auth.json dentro).
 # Para usar los datos REALES de la app instalada (ciérrala antes):
 #   DATA_ROOT="$HOME/Library/Application Support/LearnHarness" ./lanzar.sh
-# Otro puerto:  PORT=3001 ./lanzar.sh      Se detiene con Ctrl+C.
+# Otro puerto:  PORT=3001 ./lanzar.sh      Se detiene con Ctrl+C (si el servidor se cuelga, lo fuerza a los ~3 s).
 #
 # Espacio en disco: en producción, lo que SOLO sirve para compilar se genera cuando
 # hace falta y se borra antes de lanzar (cachés de compilación, copia "standalone",
@@ -121,4 +121,27 @@ fi
 limpiar
 # Al terminar (Ctrl+C), borra también lo que el servidor haya podido escribir en la caché.
 trap 'limpiar' EXIT
-run npm start -- -p "$PORT"
+
+# Next espera a que se cierren TODAS las conexiones antes de salir, y la app mantiene
+# una abierta en el navegador (los avisos en vivo): con Ctrl+C a secas puede quedarse
+# colgado. Aquí se le pide salir y, si en ~3 s no lo hace, se fuerza.
+servir() {
+	npm start -- -p "$PORT" &
+	local pid=$!
+	parar() {
+		trap '' INT TERM
+		kill -TERM "$pid" 2>/dev/null
+		local i
+		for i in 1 2 3 4 5 6; do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.5; done
+		pkill -KILL -P "$pid" 2>/dev/null   # el servidor es hijo de npm
+		kill -KILL "$pid" 2>/dev/null
+	}
+	trap parar INT TERM
+	wait "$pid"
+}
+
+if [ "$SIMULAR" -eq 1 ]; then
+	echo "  [simulado] npm start -- -p $PORT"
+else
+	servir
+fi
