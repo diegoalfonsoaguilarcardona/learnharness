@@ -85,22 +85,24 @@ Security vulnerabilities: report privately as described in [SECURITY.md](SECURIT
 
 ## Launch with your own data
 
-`lanzar.sh` starts the web version in development mode against your own data and credentials, so you don't have to set environment variables by hand:
+`lanzar.sh` starts the web version against your own data and credentials, running it like an application, so you don't have to set environment variables by hand:
 
 ```bash
 ./lanzar.sh        # then open http://localhost:3000
 ```
 
-It reads your sessions, settings and keys from `DATA_ROOT`, which must contain a `data/` folder and an `auth.json` file. The default is `~/pruebas/learnharness-datos-copia`, a copy kept outside the repository. The script holds only paths, never keys, and your data is never committed.
+It runs the **production build**: the first time (and again only after the code changes) it compiles the app, which can take a couple of minutes; every other launch is up in about a second and screens open instantly. It reads your sessions, settings and keys from `DATA_ROOT`, which must contain a `data/` folder and an `auth.json` file. The default is `~/pruebas/learnharness-datos-copia`, a copy kept outside the repository. The script holds only paths, never keys, and your data is never committed.
 
 | Option | Example |
 | --- | --- |
+| Force a rebuild | `./lanzar.sh --rebuild` |
+| Development mode (compiles each screen on first visit; for hacking on the code) | `./lanzar.sh --dev` |
 | Use the data of the installed desktop app (quit the app first) | `DATA_ROOT="$HOME/Library/Application Support/LearnHarness" ./lanzar.sh` |
 | Use another port | `PORT=3001 ./lanzar.sh` |
 
 On a fresh checkout it installs the dependencies first. It refuses to start if the port is already in use. Stop it with `Ctrl+C`.
 
-Under the hood it sets `LH_DATA_DIR` and `LH_AUTH_FILE` and runs `npm run dev`; see [development](docs/development.md) for what those variables do. Prefer working on a **copy** of your data folder: a development build writes to it, and the installed app and the web version should not use the same folder at the same time.
+Under the hood it sets `LH_DATA_DIR` and `LH_AUTH_FILE` and runs `npm run build` (only when needed) and `npm start`; see [development](docs/development.md) for what those variables do. The build runs without your data variables, so compiling never touches your data. Prefer working on a **copy** of your data folder: the app writes to it, and the installed app and the web version should not use the same folder at the same time.
 
 ### Dictation with Oratio
 
