@@ -89,7 +89,8 @@ export function useTutorVoice(chatId: string, tutorMode: boolean | undefined, pl
  *  spoken summary with play / pause / replay / stop. */
 export function TutorStrip({ chatId, player }: { chatId: string; player?: TtsPlayer }) {
 	const system = useMemo(() => player ?? createSystemTtsPlayer(), [player]);
-	const { tutorMode, saving, error, setTutorMode } = useTutorMode();
+	const { tutorMode: savedMode, pending, saving, error, setTutorMode } = useTutorMode();
+	const tutorMode = saving && pending !== undefined ? pending : savedMode;
 	const voice = useTutorVoice(chatId, tutorMode, system);
 	if (tutorMode === undefined) return null; // settings not known yet: no flash of a wrong state
 
@@ -125,7 +126,7 @@ export function TutorStrip({ chatId, player }: { chatId: string; player?: TtsPla
 					<button type="button" className={button} data-testid="tutor-stop" aria-label="Stop" disabled={!speaking && !paused} onClick={voice.stop}><SquareIcon className="size-3" /></button>
 				</Hint>
 			</div>}
-			<Toggle checked={on} disabled={saving} label="Tutor mode" onChange={(next) => { void setTutorMode(next); }} />
+			<Toggle checked={on} disabled={saving} label="Tutor mode" title={saving ? "Saving…" : undefined} onChange={(next) => { void setTutorMode(next); }} />
 		</div>
 	);
 }

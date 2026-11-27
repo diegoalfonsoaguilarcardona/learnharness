@@ -157,6 +157,9 @@ async function mountStrip(opts: { tutorMode: boolean; stored: TutorSummary[]; ch
 		stored: [...opts.stored],
 		puts: [] as unknown[],
 		failTutorFetch: false,
+		/** Holds the voice PUT open — a slow first save (dev server compiling). */
+		putGate: undefined as Promise<void> | undefined,
+		failPut: false,
 	};
 	const handlers: Record<string, (data: string) => void> = {};
 	const source: NotifySource = { close() {}, onOpen() {}, onEvent: (name, cb) => { handlers[name] = cb; } };
@@ -168,6 +171,8 @@ async function mountStrip(opts: { tutorMode: boolean; stored: TutorSummary[]; ch
 		fetch: async (url: string, init?: RequestInit) => {
 			if (url === "/api/settings") return Response.json({ settings: state.record });
 			if (url === "/api/settings/voice") {
+				await state.putGate;
+				if (state.failPut) return Response.json({}, { status: 500 });
 				const body = JSON.parse(init!.body as string);
 				state.puts.push(body);
 				state.record = { ...state.record, voice: body };
@@ -301,4 +306,23 @@ test("fail-soft: a broken summaries endpoint or an environment without voices ne
 	await f.announce();
 	assert.equal(f.q("tutor-play"), null, "no controls without speech support");
 	assert.match(f.q("tutor-strip")!.textContent!, /no speech voices/);
+});
+
+test("a slow save shows the new state immediately; a failed save rolls it back", async () => {
+	const f = await mountStrip({ tutorMode: false, stored: [] });
+	let release!: () => void;
+	f.state.putGate = new Promise<void>((resolve) => { release = resolve; });
+	await act(async () => { f.q("toggle-tutor-mode")!.click(); });
+	assert.equal(f.q("toggle-tutor-mode")!.getAttribute("aria-checked"), "true", "on at once, while the request is still in flight");
+	assert.equal((f.q("toggle-tutor-mode") as HTMLButtonElement).disabled, true, "no double clicks while saving");
+	await act(async () => { release(); });
+	await f.settle();
+	assert.equal(f.q("toggle-tutor-mode")!.getAttribute("aria-checked"), "true");
+	assert.equal((f.q("toggle-tutor-mode") as HTMLButtonElement).disabled, false);
+
+	f.state.putGate = undefined;
+	f.state.failPut = true;
+	await f.click("toggle-tutor-mode"); // try to turn it off; the server refuses
+	assert.equal(f.q("toggle-tutor-mode")!.getAttribute("aria-checked"), "true", "rolled back to what is really saved");
+	assert.match(f.q("tutor-error")!.textContent!, /Could not save/);
 });

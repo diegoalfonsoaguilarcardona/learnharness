@@ -4,7 +4,14 @@ import { useSyncExternalStore } from "react";
 import { resolveSettings, sanitizeUserSettings, type UserSettings } from "@/src/core";
 import { notifySettingsSaved, onSettingsSaved } from "@/components/settings-signal";
 
-const INITIAL = { tutorMode: undefined as boolean | undefined, saving: false, error: null as string | null };
+const INITIAL = {
+	tutorMode: undefined as boolean | undefined,
+	saving: false,
+	/** The value being saved, shown immediately: a slow first save (the dev server
+	 *  compiling the route) must not look like a dead switch. Rolls back on failure. */
+	pending: undefined as boolean | undefined,
+	error: null as string | null,
+};
 
 /** The app-wide tutor-mode switch (settings section `voice`), cached for the
  * window. Reads and writes are fail-soft: the strip it drives is optional UI,
@@ -43,7 +50,7 @@ export function createVoiceStore(request: typeof fetch, saved: () => void = () =
 	async function setTutorMode(on: boolean): Promise<boolean> {
 		if (snapshot.saving) return false;
 		revision++;
-		publish({ saving: true, error: null });
+		publish({ saving: true, pending: on, error: null });
 		try {
 			const res = await request("/api/settings/voice", {
 				method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tutorMode: on }),
@@ -59,7 +66,7 @@ export function createVoiceStore(request: typeof fetch, saved: () => void = () =
 			publish({ error: "Could not save tutor mode." });
 			return false;
 		} finally {
-			publish({ saving: false });
+			publish({ saving: false, pending: undefined });
 		}
 	}
 
